@@ -4,6 +4,7 @@ const { HttpError, PHONE_RE, isValidDate, requireFields, toId } = require('../li
 const { doctorQuery, withChambers } = require('./doctors');
 const { chamberFields } = require('../services/chambers');
 const doctorService = require('../services/doctors');
+const hospitalService = require('../services/hospitals');
 const { publicUser } = require('./auth');
 
 function checkNewUser(body) {
@@ -59,7 +60,7 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
     const chamber = await chamberFields(ctx.db, {
       ...first,
       name: first.name || undefined,
-    }, { partial: true });
+    }, { partial: true, user: req.user });
     if (!chamber.name) {
       const h = chamber.hospital_id ? await ctx.db('hospitals').where({ id: chamber.hospital_id }).first() : null;
       chamber.name = h ? h.name : 'Chamber';
@@ -99,7 +100,7 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
     if (fields.bmdc_no && (await ctx.db('doctors').where({ bmdc_no: fields.bmdc_no }).whereNot({ id }).first())) {
       throw new HttpError(409, 'BMDC_TAKEN', 'A doctor with this BMDC number is already registered');
     }
-    const chamber = await chamberFields(ctx.db, firstChamberBody(body), { partial: true });
+    const chamber = await chamberFields(ctx.db, firstChamberBody(body), { partial: true, user: req.user });
     if (body.active !== undefined) fields.active = !!body.active;
     if (Object.keys(fields).length) await ctx.db('doctors').where({ id }).update(fields);
     if (Object.keys(chamber).length) {
@@ -146,6 +147,66 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
     const id = toId(req.params.id);
     await doctorService.decide(ctx, { admin: req.user, doctorId: id, approve: false, reason: req.body && req.body.reason });
     res.json(await adminDoctor(id));
+  });
+
+  // Hospitals doctors asked to add (F7, F13): ?status=pending (default), rejected or approved.
+  // Each comes with who asked, the chambers already using it, and listed hospitals that may be the same place.
+  r.get('/hospital-requests', async (req, res) => {
+    const status = req.query.status || 'pending';
+    if (!hospitalService.STATUSES.includes(status)) throw new HttpError(400, 'INVALID_FIELD', 'Unknown status');
+    const manual = () => ctx.db('hospitals as h').whereNotNull('h.added_by').whereNot('h.source', 'osm');
+    const rows = await manual().leftJoin('users as u', 'u.id', 'h.added_by')
+      .select('h.*', 'u.name as added_by_name', 'u.phone as added_by_phone', 'u.role as added_by_role')
+      .where('h.status', status).orderBy('h.created_at', 'desc').limit(200);
+    const items = [];
+    for (const h of rows) {
+      const chambers = await ctx.db('chambers as c').join('doctors as d', 'd.id', 'c.doctor_id').join('users as u', 'u.id', 'd.user_id')
+        .where('c.hospital_id', h.id).select('c.id', 'c.name', 'u.name as doctor_name', 'd.id as doctor_id');
+      items.push({
+        id: h.id,
+        name: h.name,
+        name_bn: h.name_bn,
+        type: h.type,
+        area: h.area,
+        division: h.division,
+        address: h.address,
+        phone: h.phone,
+        website: h.website,
+        status: h.status,
+        rejection_reason: h.rejection_reason,
+        created_at: h.created_at ? new Date(h.created_at).toISOString() : null,
+        added_by: { id: h.added_by, name: h.added_by_name, phone: h.added_by_phone, role: h.added_by_role },
+        chambers,
+        possible_duplicates: status === 'pending' ? await hospitalService.possibleDuplicates(ctx.db, h) : [],
+      });
+    }
+    const counts = await manual().select('h.status').count({ n: '*' }).groupBy('h.status');
+    res.json({
+      status,
+      counts: Object.fromEntries(hospitalService.STATUSES.map((s2) => [s2, Number(counts.find((c) => c.status === s2)?.n || 0)])),
+      items,
+    });
+  });
+
+  r.post('/hospitals/:id/approve', async (req, res) => {
+    const id = toId(req.params.id);
+    await hospitalService.decide(ctx, { admin: req.user, hospitalId: id, approve: true });
+    res.json({ id, status: 'approved' });
+  });
+
+  // {reason}: the doctor sees it. Chambers there keep the name and address as private chambers.
+  r.post('/hospitals/:id/reject', async (req, res) => {
+    const id = toId(req.params.id);
+    await hospitalService.decide(ctx, { admin: req.user, hospitalId: id, approve: false, reason: req.body && req.body.reason });
+    res.json({ id, status: 'rejected' });
+  });
+
+  // {into_id}: it is the same place as a listed hospital. Chambers move there; the duplicate is deleted.
+  r.post('/hospitals/:id/merge', async (req, res) => {
+    const id = toId(req.params.id);
+    const intoId = toId(req.body && req.body.into_id, 'into_id');
+    const moved = await hospitalService.merge(ctx, { admin: req.user, hospitalId: id, intoId });
+    res.json({ merged: id, into_id: intoId, chambers_moved: moved });
   });
 
   r.get('/staff', async (_req, res) => {

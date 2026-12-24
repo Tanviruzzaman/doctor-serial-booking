@@ -11,10 +11,11 @@ export function setToken(token) {
 }
 
 export class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, data) {
     super(message || code)
     this.status = status
     this.code = code
+    this.data = data // the whole error body, e.g. { hospital_id } when a hospital already exists
   }
 }
 
@@ -35,7 +36,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   }
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error || 'ERROR', data?.message || `Request failed (${res.status})`)
+    throw new ApiError(res.status, data?.error || 'ERROR', data?.message || `Request failed (${res.status})`, data)
   }
   return data
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from './api'
 
 /**
  * Loads data with fn() and reloads it every `intervalMs` (0 = never).
@@ -35,4 +36,15 @@ export function usePoll(fn, deps, intervalMs = 0) {
   }, [...deps, intervalMs])
 
   return { data, error, loading, reload, setData }
+}
+
+let districtCache = null
+
+/** The 8 divisions and 64 districts (with hospital counts), loaded once per page visit. */
+export function useDistricts() {
+  const { data } = usePoll(async () => {
+    if (!districtCache) districtCache = await api('/hospitals/meta/districts')
+    return districtCache
+  }, [])
+  return data || []
 }

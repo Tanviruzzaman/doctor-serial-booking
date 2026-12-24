@@ -40,7 +40,7 @@ module.exports = function chamberRoutes(ctx, { requireAuth, optionalAuth }) {
     assertCanManageDoctor(req.user, doctorId);
     const doctor = await ctx.db('doctors').where({ id: doctorId }).first();
     if (!doctor) throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'Doctor not found');
-    const fields = await chamberFields(ctx.db, body);
+    const fields = await chamberFields(ctx.db, body, { user: req.user });
     const [id] = await ctx.db('chambers').insert({ ...fields, doctor_id: doctorId, active: true, created_at: ctx.now() });
     res.status(201).json(await getChamber(ctx.db, id));
   });
@@ -68,7 +68,7 @@ module.exports = function chamberRoutes(ctx, { requireAuth, optionalAuth }) {
   r.put('/:id', owner, async (req, res) => {
     const c = await ownedChamber(req);
     const body = req.body || {};
-    const fields = await chamberFields(ctx.db, body, { partial: true });
+    const fields = await chamberFields(ctx.db, body, { partial: true, user: req.user });
     if (body.active !== undefined) {
       fields.active = !!body.active;
       if (!fields.active && c.active) await assertNoFutureBookings(c.id);

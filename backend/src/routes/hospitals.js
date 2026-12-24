@@ -1,8 +1,8 @@
 const express = require('express');
-const { HttpError, requireFields, toId, toIso } = require('../lib/util');
+const { HttpError, toId, toIso } = require('../lib/util');
+const { DIVISIONS, DISTRICTS, findDistrict } = require('../lib/districts');
 const { doctorQuery, withChambers, like } = require('./doctors');
-
-const TYPES = ['hospital', 'clinic', 'diagnostic', 'doctors'];
+const hospitalService = require('../services/hospitals');
 
 function formatHospital(h) {
   const doctorsCount = Number(h.doctors_count || 0);
@@ -11,7 +11,8 @@ function formatHospital(h) {
     name: h.name,
     name_bn: h.name_bn,
     type: h.type,
-    area: h.area,
+    area: h.area, // the district
+    division: h.division || null,
     address: h.address,
     phone: h.phone,
     website: h.website,
@@ -19,6 +20,9 @@ function formatHospital(h) {
     lon: h.lon === null ? null : Number(h.lon),
     source: h.source,
     osm_id: h.osm_id,
+    status: h.status || 'approved',
+    rejection_reason: h.rejection_reason || null,
+    added_by: h.added_by || null,
     doctors_count: doctorsCount,
     // A hospital takes online serials once one of our doctors sits there.
     bookable: doctorsCount > 0,
@@ -35,32 +39,26 @@ function hospitalQuery(db) {
   );
 }
 
-function hospitalFields(body) {
-  const out = {};
-  for (const f of ['name', 'name_bn', 'area', 'address', 'phone', 'website']) {
-    if (body[f] !== undefined) out[f] = body[f] === null || body[f] === '' ? null : String(body[f]).trim();
-  }
-  if (body.type !== undefined) {
-    if (!TYPES.includes(body.type)) throw new HttpError(400, 'INVALID_FIELD', `type must be one of ${TYPES.join(', ')}`);
-    out.type = body.type;
-  }
-  for (const [f, min, max] of [['lat', -90, 90], ['lon', -180, 180]]) {
-    if (body[f] === undefined) continue;
-    if (body[f] === null || body[f] === '') { out[f] = null; continue; }
-    const n = Number(body[f]);
-    if (!Number.isFinite(n) || n < min || n > max) throw new HttpError(400, 'INVALID_FIELD', `${f} is not valid`);
-    out[f] = n;
-  }
-  if (out.name === null) throw new HttpError(400, 'MISSING_FIELD', 'name is required');
-  return out;
-}
-
-module.exports = function hospitalRoutes(ctx, { requireAuth }) {
+module.exports = function hospitalRoutes(ctx, { requireAuth, optionalAuth }) {
   const r = express.Router();
 
-  function applyFilters(query, { q, area, type, bookable }) {
+  // Listed hospitals, plus (with ?mine=1) the ones this user added that wait for the admin.
+  function visibleTo(query, user, mine) {
+    return query.where((w) => {
+      w.where('h.status', 'approved');
+      if (user && (mine === '1' || mine === 'true')) w.orWhere((x) => x.where('h.added_by', user.id).andWhere('h.status', 'pending'));
+    });
+  }
+
+  function applyFilters(query, { q, area, district, division, type, bookable }) {
     if (q) query.where((w) => w.where('h.name', 'like', like(q)).orWhere('h.name_bn', 'like', like(q)).orWhere('h.address', 'like', like(q)));
-    if (area) query.where((w) => w.where('h.area', 'like', like(area)).orWhere('h.address', 'like', like(area)));
+    const place = district || area;
+    if (place) {
+      const d = findDistrict(place);
+      if (d) query.where('h.area', d.name);
+      else query.where((w) => w.where('h.area', 'like', like(place)).orWhere('h.address', 'like', like(place)));
+    }
+    if (division) query.where('h.division', division);
     if (type) query.where('h.type', type);
     if (bookable === '1' || bookable === 'true') {
       query.whereExists(function exists() {
@@ -72,28 +70,47 @@ module.exports = function hospitalRoutes(ctx, { requireAuth }) {
     return query;
   }
 
-  // ?q= name or address, ?area=, ?type=, ?bookable=1, ?limit= (max 200), ?offset=
-  r.get('/', async (req, res) => {
+  // ?q= name or address, ?district= (or ?area=), ?division=, ?type=, ?bookable=1, ?mine=1, ?limit= (max 200), ?offset=
+  r.get('/', optionalAuth, async (req, res) => {
     const limit = Math.min(Math.max(Number(req.query.limit) || 24, 1), 200);
     const offset = Math.max(Number(req.query.offset) || 0, 0);
-    const items = await applyFilters(hospitalQuery(ctx.db), req.query)
+    const items = await applyFilters(visibleTo(hospitalQuery(ctx.db), req.user, req.query.mine), req.query)
       .orderBy([{ column: 'doctors_count', order: 'desc' }, { column: 'h.name', order: 'asc' }])
       .limit(limit)
       .offset(offset);
-    const total = await applyFilters(ctx.db('hospitals as h').count({ n: '*' }), req.query).first();
+    const total = await applyFilters(visibleTo(ctx.db('hospitals as h').count({ n: '*' }), req.user, req.query.mine), req.query).first();
     res.json({ total: Number(total.n), limit, offset, items: items.map(formatHospital) });
   });
 
-  // Areas that have hospitals, for the filter.
+  // Districts that have listed hospitals, for the filter (older form of /meta/districts).
   r.get('/meta/areas', async (_req, res) => {
-    const rows = await ctx.db('hospitals').select('area').count({ n: '*' }).whereNotNull('area').groupBy('area').orderBy('area');
+    const rows = await ctx.db('hospitals').select('area').count({ n: '*' }).where({ status: 'approved' }).whereNotNull('area')
+      .groupBy('area').orderBy('area');
     res.json(rows.map((x) => ({ area: x.area, count: Number(x.n) })));
   });
 
-  r.get('/:id', async (req, res) => {
+  // All 8 divisions and 64 districts, with how many hospitals are listed in each.
+  r.get('/meta/districts', async (_req, res) => {
+    const rows = await ctx.db('hospitals').select('area').count({ n: '*' }).where({ status: 'approved' }).whereNotNull('area').groupBy('area');
+    const count = Object.fromEntries(rows.map((x) => [x.area, Number(x.n)]));
+    res.json(DIVISIONS.map((v) => {
+      const districts = DISTRICTS.filter((d) => d.division === v.name)
+        .map((d) => ({ name: d.name, name_bn: d.name_bn, count: count[d.name] || 0 }));
+      return { ...v, count: districts.reduce((n, d) => n + d.count, 0), districts };
+    }));
+  });
+
+  // Hospitals this user asked the admin to add, with their status.
+  r.get('/mine/requests', requireAuth(), async (req, res) => {
+    const rows = await hospitalQuery(ctx.db).where('h.added_by', req.user.id).whereNot('h.source', 'osm').orderBy('h.created_at', 'desc');
+    res.json(rows.map(formatHospital));
+  });
+
+  r.get('/:id', optionalAuth, async (req, res) => {
     const id = toId(req.params.id);
     const h = await hospitalQuery(ctx.db).where('h.id', id).first();
-    if (!h) throw new HttpError(404, 'HOSPITAL_NOT_FOUND', 'Hospital not found');
+    const canSee = h && (h.status === 'approved' || (req.user && (req.user.role === 'admin' || req.user.id === h.added_by)));
+    if (!canSee) throw new HttpError(404, 'HOSPITAL_NOT_FOUND', 'Hospital not found');
     const rows = await doctorQuery(ctx.db)
       .where({ 'd.active': true, 'd.status': 'approved' })
       .whereExists(function exists() {
@@ -119,16 +136,16 @@ module.exports = function hospitalRoutes(ctx, { requireAuth }) {
 
   const admin = requireAuth('admin');
 
-  r.post('/', admin, async (req, res) => {
-    const body = req.body || {};
-    requireFields(body, ['name']);
-    const [id] = await ctx.db('hospitals').insert({ type: 'hospital', ...hospitalFields(body), source: 'manual', updated_at: ctx.now() });
+  // The admin adds a listed hospital. A doctor asks for a missing one: it waits
+  // for the admin, but the doctor can use it for their own chamber straight away.
+  r.post('/', requireAuth('admin', 'doctor'), async (req, res) => {
+    const id = await hospitalService.addHospital(ctx, req.user, req.body || {});
     res.status(201).json(formatHospital(await hospitalQuery(ctx.db).where('h.id', id).first()));
   });
 
   r.put('/:id', admin, async (req, res) => {
     const id = toId(req.params.id);
-    const n = await ctx.db('hospitals').where({ id }).update({ ...hospitalFields(req.body || {}), updated_at: ctx.now() });
+    const n = await ctx.db('hospitals').where({ id }).update({ ...hospitalService.hospitalFields(req.body || {}, { partial: true }), updated_at: ctx.now() });
     if (!n) throw new HttpError(404, 'HOSPITAL_NOT_FOUND', 'Hospital not found');
     res.json(formatHospital(await hospitalQuery(ctx.db).where('h.id', id).first()));
   });

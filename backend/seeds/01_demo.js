@@ -3,6 +3,7 @@
 // Hospitals imported from OpenStreetMap (npm run import:osm) are kept.
 // The hospitals and doctors below are made up, for the demo only.
 const bcrypt = require('bcryptjs');
+const { findDistrict } = require('../src/lib/districts');
 
 const HOSPITALS = [
   { key: 'padma', name: 'Padma General Hospital', name_bn: 'পদ্মা জেনারেল হাসপাতাল', type: 'hospital', area: 'Rajshahi', address: 'Laxmipur, Rajshahi', phone: '0721-000001', lat: 24.3745, lon: 88.5839 },
@@ -65,7 +66,9 @@ exports.seed = async function seed(knex) {
 
   const hospitalIds = {};
   for (const { key, ...h } of HOSPITALS) {
-    const [id] = await knex('hospitals').insert({ ...h, source: 'manual', updated_at: now });
+    const [id] = await knex('hospitals').insert({
+      ...h, division: findDistrict(h.area).division, status: 'approved', source: 'manual', created_at: now, updated_at: now,
+    });
     hospitalIds[key] = id;
   }
 
@@ -104,6 +107,15 @@ exports.seed = async function seed(knex) {
       })));
     }
   }
+
+  // F7 demo: Dr. Shirin Akhter asked the admin to add a clinic that is not in the list yet.
+  const shirin = await knex('users').where({ phone: PENDING_DOCTORS[0].phone }).first();
+  const [requestedId] = await knex('hospitals').insert({
+    name: 'Green Leaf Clinic', name_bn: 'গ্রিন লিফ ক্লিনিক', type: 'clinic', area: 'Rajshahi', division: 'Rajshahi',
+    address: 'Kazla, Rajshahi', phone: '0721-000006', source: 'manual', status: 'pending', added_by: shirin.id,
+    created_at: now, updated_at: now,
+  });
+  await knex('audit_log').insert({ user_id: shirin.id, action: 'requested', target_type: 'hospital', target_id: requestedId, created_at: now });
 
   await user('Staff of Dr. Rahim', '01800000001', 'staff123', 'staff', doctorIds[0]);
   await user('Patient One', '01900000001', 'patient123', 'patient');

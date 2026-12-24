@@ -97,11 +97,12 @@ Most of the later features depend on these.
 - **Doctor benefit:** they join in 5 minutes without waiting for anyone, and control their own information.
 - **Built:** the "Join as a doctor" page (`/doctor-signup`), linked from the menu, the home page and the patient sign-up page. While pending, the doctor can already add chambers and hours, but patients can't see or book them. If rejected, the doctor sees the reason, fixes the profile and it goes back to pending. After approval the BMDC number is locked. **Not built yet:** profile photo upload.
 
-#### F7. All-Bangladesh hospital list, plus "add a missing hospital" 🟡 (OSM import works; Rajshahi is the default)
+#### F7. All-Bangladesh hospital list, plus "add a missing hospital" ✅ (built 24 Dec 2026)
 - **What:** import every hospital, clinic and diagnostic centre in the country from OpenStreetMap. A doctor who can't find their chamber's hospital adds it, and the admin approves it.
 - **Why:** a doctor picks a hospital when adding a chamber (F5). OpenStreetMap doesn't have every hospital, so doctors fill the gaps.
 - **Patient benefit:** they search by hospital ("Who sits at Islami Bank Hospital?"), and also see hospitals that don't take online serials yet, marked "information only".
 - **Doctor benefit:** setting up a chamber takes seconds.
+- **Built:** the import goes district by district (all 64, each with its division, so it survives busy servers), and the hospital list filters by division and district in English and Bangla. In the chamber form a doctor can **add a missing hospital**: they can use it at once, and patients see it in the hospital list after the admin approves it. The same name in the same district is refused, and the existing one is picked instead.
 
 #### F8. Invite an assistant by phone number ❌ (the admin creates staff today)
 - **What:** the doctor types their assistant's phone number. The assistant gets access to that doctor's chambers only.
@@ -129,12 +130,12 @@ Most of the later features depend on these.
 - **What:** past visits by doctor and date, with a prescription later (F23).
 - **Patient benefit:** they know when they last saw the doctor and when the follow-up is due.
 
-#### F13. Admin verification queue 🟡 (doctors built 24 Dec 2026; hospitals come with F7)
+#### F13. Admin verification queue ✅ (built 24 Dec 2026)
 - **What:** one page where the admin approves or rejects new doctors (by BMDC number) and new hospitals.
 - **Why:** F6 and F7 depend on it.
 - **Patient benefit:** trust.
 - **Doctor benefit:** quick approval.
-- **Built:** the admin's **Verify doctors** tab shows how many are waiting. Each card shows the BMDC number large, with a link to the BMDC website, plus degree, chambers and history. Approve, or reject with a reason the doctor sees. Every decision is saved in `audit_log`.
+- **Built:** the admin's **Verify doctors** tab shows how many are waiting. Each card shows the BMDC number large, with a link to the BMDC website, plus degree, chambers and history. Approve, or reject with a reason the doctor sees. Every decision is saved in `audit_log`. The **Hospitals** part lists requested hospitals with who asked, the chambers already there and **listed hospitals that may be the same place**. The admin approves, rejects (the chamber stays as a private chamber), or merges the request into the listed one, and the chamber moves there.
 
 ### Phase 2: What keeps people using it (about 3–4 weeks)
 
@@ -219,7 +220,7 @@ their assistants in Bangladesh, free for patients, and measured by the hours it 
 
 1. ~~**F1–F4** (save time)~~ ✅ done 24 Dec 2026.
 2. ~~**F5** multiple chambers~~ ✅ done 24 Dec 2026.
-3. ~~**F6 + F13** doctor sign-up and verification~~ ✅ done 24 Dec 2026. Next: **F7** (hospitals, with the hospital half of F13) and **F8**.
+3. ~~**F6 + F13** doctor sign-up and verification~~ ✅ and ~~**F7** hospitals~~ ✅ done 24 Dec 2026. Next: **F8** assistants.
 4. **F10 + F14** OTP and SMS. Both need the same SMS gateway account.
 5. **F20** wait-time report, before the clinic trial in week 13.
 6. Everything else, if time allows.

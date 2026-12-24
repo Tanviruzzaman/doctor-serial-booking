@@ -4,15 +4,18 @@ import { DAYS, api, formatWhen, todayDhaka } from '../api'
 import { usePoll } from '../hooks'
 import ChamberManager from '../components/ChamberManager.jsx'
 import HospitalPicker from '../components/HospitalPicker.jsx'
+import DistrictSelect from '../components/DistrictSelect.jsx'
 
 export default function AdminPanel() {
   const pending = usePoll(() => api('/admin/verifications'), [], 30000)
-  const n = pending.data?.counts.pending || 0
+  const hospitalsPending = usePoll(() => api('/admin/hospital-requests'), [], 30000)
+  const n = (pending.data?.counts.pending || 0) + (hospitalsPending.data?.counts.pending || 0)
+  const reloadCounts = () => { pending.reload(); hospitalsPending.reload() }
   return (
     <>
       <h1>Admin</h1>
       <div className="tabs">
-        <NavLink to="/admin/verify">Verify doctors{n > 0 && <span className="badge skipped" style={{ marginLeft: '0.35rem' }}>{n}</span>}</NavLink>
+        <NavLink to="/admin/verify">Verify{n > 0 && <span className="badge skipped" style={{ marginLeft: '0.35rem' }}>{n}</span>}</NavLink>
         <NavLink to="/admin" end>Doctors</NavLink>
         <NavLink to="/admin/hospitals">Hospitals</NavLink>
         <NavLink to="/admin/staff">Staff</NavLink>
@@ -20,7 +23,8 @@ export default function AdminPanel() {
       </div>
       <Routes>
         <Route index element={<DoctorsAdmin />} />
-        <Route path="verify" element={<VerificationsAdmin onChange={pending.reload} />} />
+        <Route path="verify" element={<VerificationsAdmin onChange={reloadCounts} />} />
+        <Route path="verify/hospitals" element={<HospitalRequestsAdmin onChange={reloadCounts} />} />
         <Route path="hospitals" element={<HospitalsAdmin />} />
         <Route path="staff" element={<StaffAdmin />} />
         <Route path="reports" element={<Reports />} />
@@ -193,6 +197,7 @@ function VerificationsAdmin({ onChange }) {
   return (
     <>
       <div className="card">
+        <VerifySwitch />
         <div className="row spread">
           <h2>Verify doctors</h2>
           <div className="row">
@@ -249,6 +254,119 @@ function VerificationsAdmin({ onChange }) {
               {d.status === 'approved' ? 'Unpublish (reject)' : '✖ Reject'}
             </button>
           </div>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function VerifySwitch() {
+  return (
+    <div className="tabs" style={{ marginTop: 0 }}>
+      <NavLink to="/admin/verify" end>👨‍⚕️ Doctors</NavLink>
+      <NavLink to="/admin/verify/hospitals">🏥 Hospitals</NavLink>
+    </div>
+  )
+}
+
+/**
+ * Hospitals doctors asked to add (F7). Check it is real and not already listed under another
+ * spelling. Approve, merge it into the listed one (its chambers move there), or reject with a reason.
+ */
+function HospitalRequestsAdmin({ onChange }) {
+  const [status, setStatus] = useState('pending')
+  const { data, error, reload } = usePoll(() => api(`/admin/hospital-requests?status=${status}`), [status])
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  async function act(h, action, into) {
+    let body
+    if (action === 'approve' && !window.confirm(`Add ${h.name} (${h.area}) to the public list?`)) return
+    if (action === 'merge') {
+      if (!window.confirm(`${h.name} is the same place as ${into.name}? Its chambers move to ${into.name} and the copy is deleted.`)) return
+      body = { into_id: into.id }
+    }
+    if (action === 'reject') {
+      const reason = window.prompt(`Why can't ${h.name} be added? The doctor will see this.`, 'We could not find this place.')
+      if (!reason) return
+      body = { reason }
+    }
+    setBusy(true)
+    setMsg(null)
+    try {
+      await api(`/admin/hospitals/${h.id}/${action}`, { method: 'POST', body })
+      setMsg({ ok: true, text: `${h.name}: ${action === 'merge' ? `merged into ${into.name}` : `${action}d`}.` })
+      await reload()
+      onChange?.()
+    } catch (err) {
+      setMsg({ ok: false, text: err.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const counts = data?.counts || {}
+  return (
+    <>
+      <div className="card">
+        <VerifySwitch />
+        <div className="row spread">
+          <h2>Hospitals doctors asked to add</h2>
+          <div className="row">
+            {['pending', 'rejected', 'approved'].map((s) => (
+              <button key={s} className={status === s ? '' : 'secondary'} onClick={() => setStatus(s)}>
+                {s[0].toUpperCase() + s.slice(1)} ({counts[s] ?? 0})
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="muted small">
+          Check that the place is real (call its phone, or look it up on a map) and that it is not already in the list
+          under another spelling. If it is, merge it: the doctor&apos;s chamber moves to the listed one.
+        </p>
+        {msg && <p className={msg.ok ? 'success' : 'error'}>{msg.text}</p>}
+        {error && <p className="error">{error.message}</p>}
+        {data?.items.length === 0 && <p className="muted">Nobody here.</p>}
+      </div>
+
+      {data?.items.map((h) => (
+        <div className="card" key={h.id}>
+          <div className="row spread">
+            <div>
+              <h3>{h.name}{h.name_bn && <span className="bn muted"> · {h.name_bn}</span>}</h3>
+              <p className="muted small">{h.type} · {[h.address, h.area, h.division && `${h.division} division`].filter(Boolean).join(', ')}{h.phone && <> · 📞 <a href={`tel:${h.phone}`}>{h.phone}</a></>}</p>
+            </div>
+            <div className="muted small" style={{ textAlign: 'right' }}>
+              asked by {h.added_by.name}<br />{h.added_by.phone}<br />{h.created_at && formatWhen(h.created_at)}
+            </div>
+          </div>
+          <p className="small"><strong>Chambers here:</strong>{' '}
+            {h.chambers.length === 0 ? <span className="muted">none yet</span> : h.chambers.map((c) => c.doctor_name).join(', ')}
+          </p>
+          {h.rejection_reason && <p className="error small">Rejected because: {h.rejection_reason}</p>}
+          <p className="small">
+            <a href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(`${h.name} ${h.area || ''}`)}`} target="_blank" rel="noreferrer">Search on the map ↗</a>
+          </p>
+          {h.possible_duplicates.length > 0 && (
+            <div className="notice warn">
+              <span className="icon">⚠</span>
+              <div>
+                <p><strong>Maybe already listed:</strong></p>
+                {h.possible_duplicates.map((d) => (
+                  <div key={d.id} className="row spread small" style={{ marginBottom: '0.3rem' }}>
+                    <span>{d.name}{d.address && ` · ${d.address}`}</span>
+                    <button className="secondary" disabled={busy} onClick={() => act(h, 'merge', d)}>Same place: merge</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {h.status === 'pending' && (
+            <div className="row" style={{ marginTop: '0.75rem' }}>
+              <button onClick={() => act(h, 'approve')} disabled={busy}>✔ Approve</button>
+              <button className="danger" onClick={() => act(h, 'reject')} disabled={busy}>✖ Reject</button>
+            </div>
+          )}
         </div>
       ))}
     </>
@@ -317,7 +435,7 @@ function HospitalsAdmin() {
               <option value="doctors">Doctors&apos; chamber</option>
             </select>
           </label>
-          <label>Area / city<input value={form.area} onChange={set('area')} placeholder="Rajshahi" /></label>
+          <label>District<DistrictSelect value={form.area} onChange={(v) => setForm({ ...form, area: v })} /></label>
           <label>Address<input value={form.address} onChange={set('address')} /></label>
           <label>Phone<input value={form.phone} onChange={set('phone')} /></label>
           <label>Website<input value={form.website} onChange={set('website')} /></label>

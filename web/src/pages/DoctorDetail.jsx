@@ -124,7 +124,7 @@ export default function DoctorDetail() {
               </tbody>
             </table>
             {c.schedules.length === 0 && <p className="muted small">No days set yet.</p>}
-            {c.hospital && <Link to={`/hospitals/${c.hospital.id}`} onClick={(e) => e.stopPropagation()} className="small">Hospital page</Link>}
+            {c.hospital && c.hospital.status !== 'pending' && <Link to={`/hospitals/${c.hospital.id}`} onClick={(e) => e.stopPropagation()} className="small">Hospital page</Link>}
           </div>
         ))}
       </div>

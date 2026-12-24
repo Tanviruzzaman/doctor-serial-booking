@@ -4,7 +4,7 @@ const { HttpError, TIME_RE, dayOfWeek, toId } = require('../lib/util');
 function chamberQuery(db) {
   return db('chambers as c')
     .leftJoin('hospitals as h', 'h.id', 'c.hospital_id')
-    .select('c.*', 'h.name as hospital_name', 'h.area as hospital_area', 'h.address as hospital_address');
+    .select('c.*', 'h.name as hospital_name', 'h.area as hospital_area', 'h.address as hospital_address', 'h.status as hospital_status');
 }
 
 function formatSchedule(s) {
@@ -30,7 +30,7 @@ function formatChamber(c, schedules = []) {
     require_checkin: !!c.require_checkin,
     active: !!c.active,
     hospital: c.hospital_id
-      ? { id: c.hospital_id, name: c.hospital_name, area: c.hospital_area, address: c.hospital_address }
+      ? { id: c.hospital_id, name: c.hospital_name, area: c.hospital_area, address: c.hospital_address, status: c.hospital_status || 'approved' }
       : null,
     schedules: schedules.map(formatSchedule),
     days: [...new Set(schedules.map((s) => s.day_of_week))].sort(),
@@ -113,7 +113,7 @@ async function resolveChamber(ctx, { doctorId, chamberId, date, patientId }) {
 }
 
 /** Validates the editable chamber fields. `partial` for updates. */
-async function chamberFields(db, body, { partial = false } = {}) {
+async function chamberFields(db, body, { partial = false, user = null } = {}) {
   const out = {};
   for (const [f, max] of [['name', 150], ['address', 255], ['area', 100], ['room', 50]]) {
     if (body[f] === undefined) continue;
@@ -136,6 +136,10 @@ async function chamberFields(db, body, { partial = false } = {}) {
       out.hospital_id = toId(body.hospital_id, 'hospital_id');
       hospital = await db('hospitals').where({ id: out.hospital_id }).first();
       if (!hospital) throw new HttpError(404, 'HOSPITAL_NOT_FOUND', 'Hospital not found');
+      // A hospital still waiting for the admin can be used only by the doctor who added it (F7).
+      const allowed = hospital.status === 'approved' || (user && user.role === 'admin')
+        || (hospital.status === 'pending' && user && hospital.added_by === user.id);
+      if (!allowed) throw new HttpError(409, 'HOSPITAL_NOT_APPROVED', 'This hospital is not in the list yet');
     }
   }
   if (body.require_checkin !== undefined) out.require_checkin = !!body.require_checkin;

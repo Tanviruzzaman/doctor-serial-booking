@@ -16,7 +16,7 @@ export default function HospitalCard({ hospital: h }) {
       <h3><Link to={`/hospitals/${h.id}`}>{h.name}</Link></h3>
       {h.name_bn && <div className="bn muted">{h.name_bn}</div>}
       <div className="doctor-info">
-        {(h.address || h.area) && <div>📍 {h.address || h.area}</div>}
+        {(h.address || h.area) && <div>📍 {[h.address, h.area && !(h.address || '').includes(h.area) ? h.area : null].filter(Boolean).join(', ')}</div>}
         {h.phone && <div>📞 <a href={`tel:${h.phone}`}>{h.phone}</a></div>}
         {h.bookable && <div>👨‍⚕️ {h.doctors_count} doctor{h.doctors_count === 1 ? '' : 's'} take online serials</div>}
       </div>

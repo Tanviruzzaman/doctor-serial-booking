@@ -63,6 +63,28 @@ Demo: Dr. Mahmudul Hasan sits at Padma General Hospital (Sat–Wed mornings) and
 
 Demo after `npm run seed`: Dr. Shirin Akhter (01799999991 / doctor123) is waiting in the admin's verification queue.
 
+## Hospitals all over Bangladesh (F7, added 24 Dec 2026)
+
+| Feature | Where |
+|---|---|
+| Hospitals, clinics and diagnostic centres of all 64 districts, imported from OpenStreetMap | `npm run import:osm -- bangladesh` |
+| Filter hospitals by division and district (English and Bangla names) | web `/hospitals` |
+| Doctor can't find their hospital → **Add a missing hospital** in the chamber form. They can use it at once; it is public after the admin approves it | web `/doctor` → Chambers |
+| Admin approves, rejects with a reason, or **merges** a request into the same place already listed (the chamber moves there) | web `/admin/verify/hospitals` |
+
+The import downloads one district at a time from the free Overpass servers, which are often busy:
+
+```bash
+npm run import:osm                           # Rajshahi district
+npm run import:osm -- dhaka                  # one district (old spellings like Bogra, Comilla work)
+npm run import:osm -- division khulna        # one division
+npm run import:osm -- bangladesh             # all 64 districts, 10-30 minutes
+npm run import:osm -- bangladesh --from feni # carry on after an interrupted run
+```
+
+Running it again updates the same places and never deletes. It prints the districts that failed, so you can run them again.
+Demo after `npm run seed`: Dr. Shirin Akhter asked for "Green Leaf Clinic", which waits in the admin's queue.
+
 Not built yet: SMS and push notifications, profile photo, assistant invites, full Bangla language.
 The mobile app does not show F1–F5 yet, but it still works: without a chamber, the server picks the doctor's chamber for that day.
 
@@ -193,6 +215,14 @@ Errors are `{"error": "CODE", "message": "..."}`.
 | GET/POST/PUT/DELETE | `/admin/doctors[/{id}]` | admin | Manage doctors (DELETE deactivates) |
 | GET/POST | `/admin/staff` | admin | Staff accounts |
 | GET | `/reports?from=&to=` | admin | Bookings per day, no-show rate, avg minutes |
+| GET | `/hospitals?q=&district=&division=&type=&bookable=1&mine=1` | anyone | Listed hospitals (`mine=1`: also the ones you asked for) |
+| GET | `/hospitals/meta/districts` | anyone | 8 divisions and 64 districts, with hospital counts |
+| GET | `/hospitals/{id}` | anyone | Hospital with its doctors (a waiting one: only the admin and who asked) |
+| POST | `/hospitals` | admin (listed at once), doctor (waits) | `{name, district, type?, address?, phone?}`; same name in the district → 409 `HOSPITAL_EXISTS` with `hospital_id` |
+| GET | `/hospitals/mine/requests` | logged in | Hospitals I asked for, with status and reason |
+| PUT/DELETE | `/hospitals/{id}` | admin | Edit; delete (refused while chambers use it) |
+| GET | `/admin/hospital-requests?status=pending` | admin | Requests with who asked, chambers and possible duplicates |
+| POST | `/admin/hospitals/{id}/approve` · `/reject {reason}` · `/merge {into_id}` | admin | Decide a request |
 
 Staff can only manage the doctor they are linked to; doctors only themselves.
 

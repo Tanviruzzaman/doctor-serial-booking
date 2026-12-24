@@ -55,6 +55,27 @@ function StatusBanner({ me }) {
   )
 }
 
+/** Hospitals this doctor asked the admin to add (F7), and what happened to each. */
+function HospitalRequests() {
+  const { data } = usePoll(() => api('/hospitals/mine/requests'), [], 60000)
+  if (!data?.length) return null
+  const label = { pending: ['⏳ waiting for the admin', 'skipped'], approved: ['✔ added to the list', 'ok'], rejected: ['✖ not added', 'cancelled'] }
+  return (
+    <div className="card">
+      <h2>🏥 Hospitals you asked to add</h2>
+      <ul className="plain">
+        {data.map((h) => (
+          <li key={h.id} style={{ marginBottom: '0.4rem' }}>
+            <strong>{h.name}</strong> <span className="muted small">({h.area})</span>{' '}
+            <span className={`badge ${label[h.status][1]}`}>{label[h.status][0]}</span>
+            {h.rejection_reason && <div className="small muted">Reason: {h.rejection_reason}. Your chamber there still works as a private chamber.</div>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function ProfileEditor({ me, onSaved }) {
   const [form, setForm] = useState(() => toForm(me))
   const [msg, setMsg] = useState(null)
@@ -111,6 +132,7 @@ export default function DoctorPanel() {
       <StatusBanner me={me} />
       {approved && <QueueBoard doctorId={user.doctor_id} controls />}
       <ChamberManager doctorId={user.doctor_id} />
+      <HospitalRequests />
       {approved && <LeaveEditor doctorId={user.doctor_id} />}
       <ProfileEditor key={`${me.status}-${me.bmdc_no}`} me={me} onSaved={saved} />
     </>

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import { usePoll } from '../hooks'
+import { useDistricts } from '../hooks'
 import { HOSPITAL_TYPES } from '../content'
 import HospitalCard from '../components/HospitalCard.jsx'
+import DistrictSelect from '../components/DistrictSelect.jsx'
 
 const PAGE = 24
 
@@ -11,7 +12,8 @@ export default function Hospitals() {
   const [params, setParams] = useSearchParams()
   const filters = {
     q: params.get('q') || '',
-    area: params.get('area') || '',
+    division: params.get('division') || '',
+    district: params.get('district') || params.get('area') || '',
     type: params.get('type') || '',
     bookable: params.get('bookable') || '',
   }
@@ -20,7 +22,7 @@ export default function Hospitals() {
   const [total, setTotal] = useState(null)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
-  const areas = usePoll(() => api('/hospitals/meta/areas'), [])
+  const divisions = useDistricts()
   const key = JSON.stringify(filters)
 
   async function load(offset) {
@@ -54,10 +56,11 @@ export default function Hospitals() {
         <h1>হাসপাতাল ও ক্লিনিক <span className="muted">Hospitals & clinics</span></h1>
         <form className="filters" onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }) }}>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Hospital name" />
-          <select value={filters.area} onChange={(e) => update({ area: e.target.value })}>
-            <option value="">All areas</option>
-            {areas.data?.map((a) => <option key={a.area} value={a.area}>{a.area} ({a.count})</option>)}
+          <select value={filters.division} onChange={(e) => update({ division: e.target.value, district: '' })} aria-label="Division">
+            <option value="">All divisions</option>
+            {divisions.map((v) => <option key={v.name} value={v.name}>{v.name} · {v.name_bn} ({v.count})</option>)}
           </select>
+          <DistrictSelect value={filters.district} onChange={(v) => update({ district: v, division: '' })} allLabel="All districts" counts aria-label="District" />
           <select value={filters.type} onChange={(e) => update({ type: e.target.value })}>
             <option value="">All types</option>
             {Object.entries(HOSPITAL_TYPES).map(([k, t]) => <option key={k} value={k}>{t.en} · {t.bn}</option>)}

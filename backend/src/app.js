@@ -23,7 +23,7 @@ function createApp(ctx) {
   app.get('/api/stats', async (_req, res) => {
     const [d, h, b] = await Promise.all([
       ctx.db('doctors').where({ active: true, status: 'approved' }).count({ n: '*' }).first(),
-      ctx.db('hospitals').count({ n: '*' }).first(),
+      ctx.db('hospitals').where({ status: 'approved' }).count({ n: '*' }).first(),
       ctx.db('appointments').whereNot('status', 'cancelled').count({ n: '*' }).first(),
     ]);
     res.json({ doctors: Number(d.n), hospitals: Number(h.n), bookings: Number(b.n) });
@@ -40,7 +40,7 @@ function createApp(ctx) {
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
     if (err instanceof HttpError) {
-      return res.status(err.status).json({ error: err.code, message: err.message });
+      return res.status(err.status).json({ error: err.code, message: err.message, ...(err.details || {}) });
     }
     if (err.type === 'entity.parse.failed') {
       return res.status(400).json({ error: 'MALFORMED_JSON', message: 'The body is not valid JSON' });

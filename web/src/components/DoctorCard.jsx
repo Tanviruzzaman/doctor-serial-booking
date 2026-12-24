@@ -40,7 +40,9 @@ export default function DoctorCard({ doctor: d, hideHospital = false }) {
       {!hideHospital && (
         <div className="doctor-info">
           {d.hospital ? (
-            <div className="line">🏥 <Link to={`/hospitals/${d.hospital.id}`}>{d.hospital.name}</Link></div>
+            <div className="line">🏥 {d.hospital.status === 'pending'
+              ? <span>{d.hospital.name}</span>
+              : <Link to={`/hospitals/${d.hospital.id}`}>{d.hospital.name}</Link>}</div>
           ) : d.chamber && <div className="line">🏥 <span>{d.chamber}</span></div>}
           {(d.hospital?.address || d.area) && <div className="line">📍 <span>{d.hospital?.address || d.area}</span></div>}
           {d.chambers?.length > 1 && (
