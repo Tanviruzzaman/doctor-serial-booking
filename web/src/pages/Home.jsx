@@ -241,6 +241,20 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      <section className="band band-soft">
+        <div className="container">
+          <div className="section-head row spread">
+            <div>
+              <h2>আপনি কি ডাক্তার?</h2>
+              <p className="muted">Are you a doctor? Put your chambers online for free: patients book serials from home,
+                your assistant runs the queue with one button, and the waiting room stays calm.
+                Every profile is checked against the BMDC register.</p>
+            </div>
+            <Link to="/doctor-signup"><button className="big">Join as a doctor · যোগ দিন</button></Link>
+          </div>
+        </div>
+      </section>
     </>
   )
 }

@@ -75,7 +75,18 @@ export default function DoctorDetail() {
       <div className="card">
         <h1>{d.name}</h1>
         {d.degree && <div className="degree">{d.degree}</div>}
-        <p className="muted">{d.specialty}{d.bmdc_no && <> · BMDC reg. {d.bmdc_no}</>}</p>
+        <p className="muted">
+          {d.specialty}{d.bmdc_no && <> · BMDC reg. {d.bmdc_no}</>}
+          {d.verified && <span className="badge ok" style={{ marginLeft: '0.5rem' }} title="The admin checked this number in the BMDC register">✔ BMDC verified</span>}
+        </p>
+        {(d.experience_years != null || d.languages) && (
+          <p className="small">
+            {d.experience_years != null && <>🩺 {d.experience_years} years of experience</>}
+            {d.experience_years != null && d.languages && ' · '}
+            {d.languages && <>🗣️ {d.languages}</>}
+          </p>
+        )}
+        {d.about && <p>{d.about}</p>}
         {d.leaves?.length > 0 && (
           <div className="notice danger" style={{ marginTop: '1rem' }}>
             <span className="icon">🏖️</span>

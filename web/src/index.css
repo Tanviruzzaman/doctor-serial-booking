@@ -88,10 +88,10 @@ button.link { background: none; padding: 0; color: var(--brand); text-decoration
 form.stack { display: flex; flex-direction: column; gap: 0.85rem; max-width: 400px; }
 label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; font-weight: 500; }
 label.check { flex-direction: row; align-items: center; gap: 0.4rem; white-space: nowrap; }
-input, select {
+input, select, textarea {
   font: inherit; padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: 10px; background: #fff; color: var(--text);
 }
-input:focus, select:focus { outline: 2px solid var(--brand-100); border-color: var(--brand); }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand-100); border-color: var(--brand); }
 
 /* ---------- Generic building blocks (used by staff / doctor / admin pages too) ---------- */
 .card {
@@ -142,6 +142,9 @@ tr.faded td { color: var(--muted); }
 .time-box .value { font-size: 1.7rem; font-weight: 700; color: var(--brand-dark); line-height: 1.2; }
 .time-box > div.leave { background: #fff7ed; }
 .time-box > div.leave .value { color: var(--accent-dark); }
+/* BMDC-verified tick next to a doctor's name */
+.verified { color: var(--brand); font-size: 0.9em; }
+
 /* Chamber choice on the doctor page */
 .chamber-card {
   text-align: left; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 0.35rem;

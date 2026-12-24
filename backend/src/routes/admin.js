@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const { HttpError, PHONE_RE, isValidDate, requireFields, toId } = require('../lib/util');
 const { doctorQuery, withChambers } = require('./doctors');
 const { chamberFields } = require('../services/chambers');
+const doctorService = require('../services/doctors');
 const { publicUser } = require('./auth');
 
 function checkNewUser(body) {
@@ -74,7 +75,15 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
         role: 'doctor',
         created_at: ctx.now(),
       });
-      const [doctorId] = await trx('doctors').insert({ user_id: userId, active: true, ...doctorFields(body) });
+      const fields = doctorFields(body);
+      if (fields.bmdc_no && (await trx('doctors').where({ bmdc_no: fields.bmdc_no }).first())) {
+        throw new HttpError(409, 'BMDC_TAKEN', 'A doctor with this BMDC number is already registered');
+      }
+      // The admin adds doctors they have checked themselves, so these are approved at once.
+      const [doctorId] = await trx('doctors').insert({
+        user_id: userId, active: true, ...fields, status: 'approved', submitted_at: ctx.now(), verified_at: ctx.now(),
+      });
+      await doctorService.audit(trx, { userId: req.user.id, action: 'added_by_admin', targetId: doctorId, now: ctx.now() });
       await trx('chambers').insert({ ...chamber, doctor_id: doctorId, active: true, created_at: ctx.now() });
       return doctorId;
     });
@@ -87,6 +96,9 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
     const doctor = await ctx.db('doctors').where({ id }).first();
     if (!doctor) throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'Doctor not found');
     const fields = doctorFields(body);
+    if (fields.bmdc_no && (await ctx.db('doctors').where({ bmdc_no: fields.bmdc_no }).whereNot({ id }).first())) {
+      throw new HttpError(409, 'BMDC_TAKEN', 'A doctor with this BMDC number is already registered');
+    }
     const chamber = await chamberFields(ctx.db, firstChamberBody(body), { partial: true });
     if (body.active !== undefined) fields.active = !!body.active;
     if (Object.keys(fields).length) await ctx.db('doctors').where({ id }).update(fields);
@@ -104,6 +116,35 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
     const id = toId(req.params.id);
     const n = await ctx.db('doctors').where({ id }).update({ active: false });
     if (!n) throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'Doctor not found');
+    res.json(await adminDoctor(id));
+  });
+
+  // Verification queue (F13): ?status=pending (default), rejected or approved. Newest first,
+  // each with phone, BMDC number, chambers and the approve/reject history.
+  r.get('/verifications', async (req, res) => {
+    const status = req.query.status || 'pending';
+    if (!doctorService.STATUSES.includes(status)) throw new HttpError(400, 'INVALID_FIELD', 'Unknown status');
+    const rows = await doctorQuery(ctx.db).where('d.status', status).orderBy('d.submitted_at', 'desc');
+    const items = await withChambers(ctx.db, rows, { withPhone: true, activeOnly: false });
+    for (const d of items) d.history = await doctorService.history(ctx.db, d.id);
+    const counts = await ctx.db('doctors').select('status').count({ n: '*' }).groupBy('status');
+    res.json({
+      status,
+      counts: Object.fromEntries(doctorService.STATUSES.map((s2) => [s2, Number(counts.find((c) => c.status === s2)?.n || 0)])),
+      items: items.map((d) => ({ ...d, history: d.history.map((h) => ({ ...h, created_at: new Date(h.created_at).toISOString() })) })),
+    });
+  });
+
+  r.post('/doctors/:id/approve', async (req, res) => {
+    const id = toId(req.params.id);
+    await doctorService.decide(ctx, { admin: req.user, doctorId: id, approve: true, reason: req.body && req.body.note });
+    res.json(await adminDoctor(id));
+  });
+
+  // {reason}: shown to the doctor, so they can fix their profile and send it again.
+  r.post('/doctors/:id/reject', async (req, res) => {
+    const id = toId(req.params.id);
+    await doctorService.decide(ctx, { admin: req.user, doctorId: id, approve: false, reason: req.body && req.body.reason });
     res.json(await adminDoctor(id));
   });
 

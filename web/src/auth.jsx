@@ -29,13 +29,29 @@ export function AuthProvider({ children }) {
     return res.user
   }
 
+  /** Doctor sign-up (F6): the profile waits for the admin to verify the BMDC number. */
+  async function signupDoctor(body) {
+    const res = await api('/doctors/signup', { method: 'POST', body })
+    setToken(res.token)
+    setUser(res.user)
+    return res.user
+  }
+
+  /** Reloads the account, e.g. after the admin approved the doctor. */
+  async function refresh() {
+    if (!getToken()) return null
+    const u = await api('/me')
+    setUser(u)
+    return u
+  }
+
   function logout() {
     setToken(null)
     setUser(null)
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, signupDoctor, refresh, logout }}>
       {children}
     </AuthContext.Provider>
   )

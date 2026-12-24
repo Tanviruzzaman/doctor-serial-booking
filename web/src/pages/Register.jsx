@@ -40,6 +40,7 @@ export default function Register() {
         {error && <p className="error">{error}</p>}
         <button disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
         <p className="small">Already have an account? <Link to="/login">Log in</Link></p>
+        <p className="small">Are you a doctor? <Link to="/doctor-signup">Join as a doctor</Link></p>
       </form>
     </div>
   )

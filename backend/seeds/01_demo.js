@@ -29,10 +29,18 @@ const DOCTORS = [
   { name: 'Dr. Rafiqul Islam', phone: '01788888881', specialty: 'Diabetes & Hormone', degree: 'MBBS, MD (Endocrinology)', hospital: 'rupsha', fee: 1000, bmdc: 'A-10008', s: EVENING },
 ];
 
+// Signed up on their own and waiting for the admin to check the BMDC number (F6, F13).
+const PENDING_DOCTORS = [
+  { name: 'Dr. Shirin Akhter', phone: '01799999991', specialty: 'Medicine', degree: 'MBBS, MD (Neurology)', bmdc: 'A-10009',
+    experience: 6, languages: 'Bangla, English', about: 'Headache, epilepsy and stroke follow-up.',
+    hospital: 'shapla', fee: 900, s: { days: [4], start: '16:00', end: '19:00', max: 15 } },
+];
+
 exports.HOSPITALS = HOSPITALS;
 exports.DOCTORS = DOCTORS;
 
 exports.seed = async function seed(knex) {
+  await knex('audit_log').del();
   await knex('doctor_leaves').del();
   await knex('queue_status').del();
   await knex('appointments').del();
@@ -62,14 +70,20 @@ exports.seed = async function seed(knex) {
   }
 
   const doctorIds = [];
-  for (const d of DOCTORS) {
+  for (const d of [...DOCTORS, ...PENDING_DOCTORS.map((x) => ({ ...x, pending: true }))]) {
     const userId = await user(d.name, d.phone, 'doctor123', 'doctor');
     const [doctorId] = await knex('doctors').insert({
       user_id: userId,
       specialty: d.specialty,
       degree: d.degree,
       bmdc_no: d.bmdc,
+      experience_years: d.experience ?? null,
+      languages: d.languages ?? null,
+      about: d.about ?? null,
       active: true,
+      status: d.pending ? 'pending' : 'approved',
+      submitted_at: now,
+      verified_at: d.pending ? null : now,
     });
     doctorIds.push(doctorId);
     for (const c of [{ hospital: d.hospital, fee: d.fee, s: d.s }, ...(d.more || [])]) {

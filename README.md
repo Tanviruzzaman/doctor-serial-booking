@@ -51,7 +51,19 @@ in 2–3 places (a hospital in the morning, a diagnostic centre in the evening, 
 Demo: Dr. Mahmudul Hasan sits at Padma General Hospital (Sat–Wed mornings) and Nobanno Diagnostic
 (Thu–Fri evenings, Room 204), after `npm run seed`.
 
-Not built yet: SMS and push notifications, doctor self sign-up, assistant invites, full Bangla language.
+## Doctors join by themselves (F6 + F13, added 24 Dec 2026)
+
+| Feature | Where |
+|---|---|
+| "Join as a doctor": name, phone, password, specialty, degree, BMDC no., experience, languages, about | web `/doctor-signup` (menu "For doctors", home page, sign-up page) |
+| New doctors are **pending**: they can add chambers and hours, but patients can't see or book them yet | web `/doctor` |
+| Admin checks the BMDC number and approves, or rejects with a reason; each decision is kept in `audit_log` | web `/admin/verify` |
+| Rejected doctor sees the reason, fixes the profile and it goes back to pending; after approval the BMDC no. is locked | web `/doctor` → My profile |
+| Approved doctors get a **✔ BMDC verified** badge; experience, languages and about show on their page | web doctor list and page |
+
+Demo after `npm run seed`: Dr. Shirin Akhter (01799999991 / doctor123) is waiting in the admin's verification queue.
+
+Not built yet: SMS and push notifications, profile photo, assistant invites, full Bangla language.
 The mobile app does not show F1–F5 yet, but it still works: without a chamber, the server picks the doctor's chamber for that day.
 
 ## 1. Install once
@@ -88,6 +100,7 @@ Demo accounts (password in brackets):
 | Staff of Dr. Rahim | 01800000001 | staff123 |
 | Patient | 01900000001 | patient123 |
 | Patient | 01900000002 | patient123 |
+| Doctor waiting for verification (Dr. Shirin Akhter) | 01799999991 | doctor123 |
 
 The three demo doctors sit every day except Friday, 17:00–21:00, 30 patients a day.
 
@@ -146,6 +159,10 @@ Errors are `{"error": "CODE", "message": "..."}`.
 | POST | `/register` | anyone | Create a patient account |
 | POST | `/login` | anyone | Log in, get a token |
 | GET | `/me` | logged in | Current user |
+| POST | `/doctors/signup` | anyone | Doctor sign-up `{name, phone, password, specialty, degree, bmdc_no, experience_years?, languages?, about?}`; starts **pending** |
+| GET/PUT | `/doctors/me` | doctor | Own profile with status and rejection reason; edit it (BMDC no. locked once approved) |
+| GET | `/admin/verifications?status=pending` | admin | Doctors waiting (or rejected/approved), with chambers and history |
+| POST | `/admin/doctors/{id}/approve` · `/admin/doctors/{id}/reject` | admin | Approve, or reject `{reason}` |
 | PUT | `/me` | logged in | `{travel_minutes}` for "leave home by" |
 | GET | `/doctors/{id}/leaves` | anyone | Upcoming leave |
 | POST | `/doctors/{id}/leaves` | doctor, their staff, admin | `{from_date, to_date?, reason?}`; cancels bookings in it |
@@ -153,7 +170,7 @@ Errors are `{"error": "CODE", "message": "..."}`.
 | POST | `/appointments/{id}/check-in` | patient (`{code}`), staff, doctor, admin | Arrived at the chamber |
 | POST | `/queue/{doctorId}/delay` | staff, doctor, admin | `{minutes, note?}` running late; 0 clears |
 | POST | `/queue/{doctorId}/settings` | staff, doctor, admin | `{require_checkin: true/false}` |
-| GET | `/doctors?q=&specialty=&area=&hospital_id=` | anyone | Search doctors (each with `chambers`) |
+| GET | `/doctors?q=&specialty=&area=&hospital_id=` | anyone | Search approved doctors (each with `chambers`) |
 | GET | `/doctors/{id}` | anyone | Doctor with chambers, all schedules and upcoming leave |
 | GET | `/doctors/{id}/slots?date=&chamber_id=` | anyone | Free serials on a date in a chamber |
 | PUT | `/doctors/{id}/schedules?chamber_id=` | admin, that doctor | Older form of `PUT /chambers/{id}/schedules` (first chamber by default) |
@@ -185,7 +202,8 @@ The tables follow section 5 of the plan, plus: `users.doctor_id` (which doctor a
 works for), `doctors.active`, `appointments.patient_name / patient_phone / is_walk_in / done_at`
 (walk-ins without an account), and `queue_status.last_called_at`. Since F5 a doctor's place, fee and
 schedule live in **`chambers`**: schedules are one row per chamber per weekday, and serial numbers and
-the live queue are per chamber per day. The full, current table list is in
+the live queue are per chamber per day. Since F6 `doctors.status` (pending, approved, rejected) decides who
+is public, `doctors.bmdc_no` is unique, and `audit_log` records verification decisions. The full, current table list is in
 [docs/SYSTEM-DESIGN.md](docs/SYSTEM-DESIGN.md), section 7. See `backend/migrations/`.
 
 Before a migration that changes existing tables, back up the database (the `backups/` folder is ignored by git):

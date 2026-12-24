@@ -31,7 +31,7 @@ function hospitalQuery(db) {
     'h.*',
     // Doctors with an active chamber here (a doctor with two chambers here counts once).
     db.raw(`(SELECT COUNT(DISTINCT c.doctor_id) FROM chambers c JOIN doctors d ON d.id = c.doctor_id
-      WHERE c.hospital_id = h.id AND c.active = ? AND d.active = ?) AS doctors_count`, [true, true])
+      WHERE c.hospital_id = h.id AND c.active = ? AND d.active = ? AND d.status = 'approved') AS doctors_count`, [true, true])
   );
 }
 
@@ -65,7 +65,8 @@ module.exports = function hospitalRoutes(ctx, { requireAuth }) {
     if (bookable === '1' || bookable === 'true') {
       query.whereExists(function exists() {
         this.select(1).from('chambers as c2').join('doctors as d2', 'd2.id', 'c2.doctor_id')
-          .whereRaw('c2.hospital_id = h.id').andWhere('c2.active', true).andWhere('d2.active', true);
+          .whereRaw('c2.hospital_id = h.id').andWhere('c2.active', true).andWhere('d2.active', true)
+          .andWhere('d2.status', 'approved');
       });
     }
     return query;
@@ -94,7 +95,7 @@ module.exports = function hospitalRoutes(ctx, { requireAuth }) {
     const h = await hospitalQuery(ctx.db).where('h.id', id).first();
     if (!h) throw new HttpError(404, 'HOSPITAL_NOT_FOUND', 'Hospital not found');
     const rows = await doctorQuery(ctx.db)
-      .where('d.active', true)
+      .where({ 'd.active': true, 'd.status': 'approved' })
       .whereExists(function exists() {
         this.select(1).from('chambers as c').whereRaw('c.doctor_id = d.id').andWhere({ 'c.hospital_id': id, 'c.active': true });
       })

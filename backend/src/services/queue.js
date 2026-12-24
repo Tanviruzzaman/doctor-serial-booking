@@ -78,6 +78,14 @@ async function getDoctor(ctx, doctorId, trx = ctx.db) {
   return doctor;
 }
 
+/** Patients can book only doctors whose BMDC number the admin has verified (F6, F13). */
+function assertVerified(doctor) {
+  if (doctor.status !== 'approved') {
+    throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'This doctor is not taking serials yet (waiting for verification)');
+  }
+  return doctor;
+}
+
 async function getSchedule(ctx, chamberId, date, trx = ctx.db) {
   return trx('schedules').where({ chamber_id: chamberId, day_of_week: dayOfWeek(date) }).first();
 }
@@ -198,7 +206,7 @@ function checkinCode(ctx, chamberId, date) {
 /** Free serials in a chamber on a date, and the expected time if you book now. */
 async function slots(ctx, chamber, date) {
   const doctorId = chamber.doctor_id;
-  await getDoctor(ctx, doctorId);
+  assertVerified(await getDoctor(ctx, doctorId));
   const schedule = await getSchedule(ctx, chamber.id, date);
   const today = todayIn(ctx.tz, ctx.now());
   const ahead = daysBetween(today, date);
@@ -247,7 +255,7 @@ async function slots(ctx, chamber, date) {
 async function book(ctx, { patientId, chamber: picked, date }) {
   const doctorId = picked.doctor_id;
   return transaction(ctx, async (trx) => {
-    await getDoctor(ctx, doctorId, trx);
+    assertVerified(await getDoctor(ctx, doctorId, trx));
     const chamber = await getChamber(trx, picked.id);
     const today = todayIn(ctx.tz, ctx.now());
     const ahead = daysBetween(today, date);
@@ -295,7 +303,7 @@ async function book(ctx, { patientId, chamber: picked, date }) {
 async function addWalkIn(ctx, { chamber: picked, name, phone }) {
   const date = todayIn(ctx.tz, ctx.now());
   return transaction(ctx, async (trx) => {
-    await getDoctor(ctx, picked.doctor_id, trx);
+    assertVerified(await getDoctor(ctx, picked.doctor_id, trx));
     const chamber = await getChamber(trx, picked.id);
     await lockQueue(ctx, trx, chamber, date);
     const user = phone ? await trx('users').where({ phone }).first() : null;

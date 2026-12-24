@@ -28,7 +28,7 @@ export default function DoctorCard({ doctor: d, hideHospital = false }) {
       <div className="doctor-head">
         <div className="avatar" style={{ background: color }}>{initials(d.name)}</div>
         <div className="doctor-name">
-          <h3>{d.name}</h3>
+          <h3>{d.name}{d.verified && <span className="verified" title="BMDC registration checked by the admin"> ✔</span>}</h3>
           {d.degree && <div className="degree" title={d.degree}>{d.degree}</div>}
         </div>
       </div>

@@ -1,15 +1,18 @@
 import { useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
-import { api, todayDhaka } from '../api'
+import { DAYS, api, formatWhen, todayDhaka } from '../api'
 import { usePoll } from '../hooks'
 import ChamberManager from '../components/ChamberManager.jsx'
 import HospitalPicker from '../components/HospitalPicker.jsx'
 
 export default function AdminPanel() {
+  const pending = usePoll(() => api('/admin/verifications'), [], 30000)
+  const n = pending.data?.counts.pending || 0
   return (
     <>
       <h1>Admin</h1>
       <div className="tabs">
+        <NavLink to="/admin/verify">Verify doctors{n > 0 && <span className="badge skipped" style={{ marginLeft: '0.35rem' }}>{n}</span>}</NavLink>
         <NavLink to="/admin" end>Doctors</NavLink>
         <NavLink to="/admin/hospitals">Hospitals</NavLink>
         <NavLink to="/admin/staff">Staff</NavLink>
@@ -17,6 +20,7 @@ export default function AdminPanel() {
       </div>
       <Routes>
         <Route index element={<DoctorsAdmin />} />
+        <Route path="verify" element={<VerificationsAdmin onChange={pending.reload} />} />
         <Route path="hospitals" element={<HospitalsAdmin />} />
         <Route path="staff" element={<StaffAdmin />} />
         <Route path="reports" element={<Reports />} />
@@ -114,7 +118,11 @@ function DoctorsAdmin() {
           <tbody>
             {data?.map((d) => (
               <tr key={d.id} className={d.active ? '' : 'faded'}>
-                <td>{d.name}{!d.active && ' (removed)'}<div className="muted small">{d.degree || '—'} · {d.phone}</div></td>
+                <td>
+                  {d.name}{!d.active && ' (removed)'}
+                  {d.status !== 'approved' && <span className={`badge ${d.status === 'rejected' ? 'cancelled' : 'skipped'}`} style={{ marginLeft: '0.35rem' }}>{d.status}</span>}
+                  <div className="muted small">{d.degree || '—'} · {d.phone} · BMDC {d.bmdc_no || '—'}</div>
+                </td>
                 <td>{d.specialty}</td>
                 <td>
                   {d.chambers.length === 0 && '—'}
@@ -140,6 +148,109 @@ function DoctorsAdmin() {
           <ChamberManager key={scheduleFor.id} doctorId={scheduleFor.id} asAdmin />
         </>
       )}
+    </>
+  )
+}
+
+const ACTION_LABEL = {
+  signed_up: 'Signed up', resubmitted: 'Sent again', approved: 'Approved', rejected: 'Rejected', added_by_admin: 'Added by admin',
+}
+
+/**
+ * Verification queue (F13). The admin checks each doctor's BMDC number in the BMDC register,
+ * then approves (profile goes public with a Verified badge) or rejects with a reason the doctor sees.
+ */
+function VerificationsAdmin({ onChange }) {
+  const [status, setStatus] = useState('pending')
+  const { data, error, reload } = usePoll(() => api(`/admin/verifications?status=${status}`), [status])
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  async function decide(d, approve) {
+    let body
+    if (approve) {
+      if (!window.confirm(`Approve ${d.name} (BMDC ${d.bmdc_no})? Patients will see this profile and can book.`)) return
+    } else {
+      const reason = window.prompt(`Why can't ${d.name} be verified? The doctor will see this.`, 'BMDC register shows a different name or number.')
+      if (!reason) return
+      body = { reason }
+    }
+    setBusy(true)
+    setMsg(null)
+    try {
+      await api(`/admin/doctors/${d.id}/${approve ? 'approve' : 'reject'}`, { method: 'POST', body })
+      setMsg({ ok: true, text: `${d.name}: ${approve ? 'approved' : 'rejected'}.` })
+      await reload()
+      onChange?.()
+    } catch (err) {
+      setMsg({ ok: false, text: err.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const counts = data?.counts || {}
+  return (
+    <>
+      <div className="card">
+        <div className="row spread">
+          <h2>Verify doctors</h2>
+          <div className="row">
+            {['pending', 'rejected', 'approved'].map((s) => (
+              <button key={s} className={status === s ? '' : 'secondary'} onClick={() => setStatus(s)}>
+                {s[0].toUpperCase() + s.slice(1)} ({counts[s] ?? 0})
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="muted small">
+          For each doctor, search their BMDC number on the <a href="https://www.bmdc.org.bd/" target="_blank" rel="noreferrer">BMDC website</a> and
+          check that the name and degree match. Then approve, or reject with a reason they can fix.
+        </p>
+        {msg && <p className={msg.ok ? 'success' : 'error'}>{msg.text}</p>}
+        {error && <p className="error">{error.message}</p>}
+        {data?.items.length === 0 && <p className="muted">Nobody here.</p>}
+      </div>
+
+      {data?.items.map((d) => (
+        <div className="card" key={d.id}>
+          <div className="row spread">
+            <div>
+              <h3>{d.name}</h3>
+              <div className="degree">{d.degree}</div>
+              <p className="muted small">{d.specialty} · 📞 {d.phone}{d.experience_years != null && ` · ${d.experience_years} years`}{d.languages && ` · ${d.languages}`}</p>
+            </div>
+            <div style={{ textAlign: 'right' }}>
+              <div className="muted small">BMDC no.</div>
+              <div className="code" style={{ fontSize: '1.4rem', letterSpacing: '0.05em' }}>{d.bmdc_no}</div>
+              <div className="muted small">sent {formatWhen(d.submitted_at)}</div>
+            </div>
+          </div>
+          {d.about && <p>{d.about}</p>}
+          {d.rejection_reason && <p className="error small">Rejected because: {d.rejection_reason}</p>}
+          <p className="small"><strong>Chambers:</strong>{' '}
+            {d.chambers.length === 0 ? <span className="muted">none yet</span> : d.chambers.map((c) => (
+              <span key={c.id} className="chip" style={{ marginRight: '0.35rem' }}>
+                {c.name}{c.area && ` · ${c.area}`}{c.schedules.length > 0 && ` · ${c.schedules.map((x) => DAYS[x.day_of_week].slice(0, 3)).join(', ')}`}
+              </span>
+            ))}
+          </p>
+          <details className="small">
+            <summary>History ({d.history.length})</summary>
+            <ul>
+              {d.history.map((h, i) => (
+                <li key={i}>{formatWhen(h.created_at)} · {ACTION_LABEL[h.action] || h.action}{h.by && ` by ${h.by}`}{h.note && `: ${h.note}`}</li>
+              ))}
+            </ul>
+          </details>
+          <div className="row" style={{ marginTop: '0.75rem' }}>
+            {d.status !== 'approved' && <button onClick={() => decide(d, true)} disabled={busy}>✔ Approve</button>}
+            <button className="danger" onClick={() => decide(d, false)} disabled={busy}>
+              {d.status === 'approved' ? 'Unpublish (reject)' : '✖ Reject'}
+            </button>
+          </div>
+        </div>
+      ))}
     </>
   )
 }

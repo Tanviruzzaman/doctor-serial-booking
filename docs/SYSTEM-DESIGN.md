@@ -43,9 +43,9 @@ Contents:
 |---|---|---|---|
 | **Patient** | Website, Flutter app, SMS | Search, book for self or family, check in, live queue, history, review | ✅ core · ❌ family, check-in, review |
 | **Assistant** (`staff`) | Website | Today's list, Next, skip, done, no-show, walk-in, phone booking, running late | ✅ core · ❌ skip, late, phone booking |
-| **Doctor** | Website | Profile, chambers, schedules, leave, invite assistants, run queue, dashboard | ✅ queue, schedule · ❌ the rest |
+| **Doctor** | Website | Profile, chambers, schedules, leave, invite assistants, run queue, dashboard | ✅ sign-up, profile, chambers, schedules, leave, queue · ❌ assistants, dashboard |
 | **Hospital admin** | Website | Manage their hospital's page and doctors (Phase 3) | ❌ |
-| **Platform admin** (`admin`) | Website | Verify doctors and hospitals, import hospitals, plans, reports | ✅ doctors, staff, reports · ❌ verification |
+| **Platform admin** (`admin`) | Website | Verify doctors and hospitals, import hospitals, plans, reports | ✅ doctors, staff, reports, doctor verification · ❌ hospital verification |
 
 One person has one account (one phone number) and one role. Access to a chamber's data is checked on
 every request (section 14).
@@ -170,8 +170,9 @@ otp_codes (by phone) · audit_log
 **users** ✅: `id`, `name`, `phone` (unique), `password` (bcrypt, *nullable once OTP login exists*), `role` (patient, staff, doctor, admin), `created_at`.
 New: `phone_verified_at`, `lang` (bn/en), `travel_minutes` (default 30, for "leave home by"). `doctor_id` moves to `doctor_staff`.
 
-**doctors** ✅: `id`, `user_id`, `specialty`, `degree`, `bmdc_no`, `active` (`chamber`, `area`, `fee`, `hospital_id` moved to `chambers` on 24 Dec 2026).
-New: `photo_url`, `experience_years`, `languages`, `about`, `status` (pending, approved, rejected, suspended), `verified_at`, `plan` (free, pro), `plan_until`. `bmdc_no` becomes unique.
+**doctors** ✅: `id`, `user_id`, `specialty`, `degree`, `bmdc_no` (unique, stored as `A-12345`), `active` (`chamber`, `area`, `fee`, `hospital_id` moved to `chambers` on 24 Dec 2026).
+Added 24 Dec 2026 (F6): `status` (pending, approved, rejected; only approved doctors are public or bookable), `submitted_at`, `verified_at`, `rejection_reason`, `experience_years`, `languages`, `about`.
+New: `photo_url`, `plan` (free, pro), `plan_until`, and a `suspended` status.
 
 **hospitals** ✅: `id`, `name`, `name_bn`, `type`, `area`, `address`, `phone`, `website`, `lat`, `lon`, `source` (osm, manual), `osm_id`, `updated_at`.
 New: `status` (approved, pending), `added_by` (user id).
@@ -213,7 +214,7 @@ Changed ✅: key is (`chamber_id`, `date`), with `doctor_id` kept. Added: `delay
 
 **prescriptions** (new, F23): `id`, `appointment_id` (unique), `body` (JSON: medicines, advice, next visit), `created_at`.
 
-**audit_log** (new): `id`, `user_id`, `action`, `target`, `created_at`, for admin actions such as approving doctors.
+**audit_log** ✅ (24 Dec 2026): `id`, `user_id`, `action` (signed_up, resubmitted, approved, rejected, added_by_admin), `target_type`, `target_id`, `note`, `created_at`. Shown as each doctor's history on the verification page.
 
 ## 8. Appointment life cycle
 
@@ -320,8 +321,10 @@ Patients' screens pick up the new state on the next poll (≤ 10 s); the worker 
 
 ### 10.3 A doctor joins (SaaS onboarding)
 ```
-Sign up (phone OTP) → profile (degree, BMDC no., specialty, photo) → status = pending
-   → admin checks BMDC number → approved (Verified badge, public)
+Sign up (/doctor-signup) → profile (degree, BMDC no., specialty) → status = pending
+   (meanwhile: add chambers and hours; patients can't see them yet)
+   → admin checks BMDC number → approved (Verified badge, public, BMDC no. locked)
+                              → or rejected with a reason → doctor fixes profile → pending again
    → add chamber: pick hospital (or "add missing hospital" → admin approves)
    → set days, hours, fee, limit → invite assistant by phone → patients can book
 ```
@@ -332,15 +335,13 @@ All under `/api`, JSON, token as `Authorization: Bearer <token>`. Errors are `{"
 
 **Built** ✅ (full list in the [README](../README.md)): register, login, me (and `PUT /me` travel time); doctors search, detail, slots, schedules, leaves;
 appointments book, cancel, my, check-in, done, no-show; walk-in; queue view, list, next, pause, delay, settings; hospitals CRUD; admin doctors, staff, reports; stats;
-chambers list, detail, add, edit, switch off, schedules (F5). Queue, slots, booking and walk-in take `chamber_id`; without it the doctor's chamber for that day is used, so older clients keep working.
+chambers list, detail, add, edit, switch off, schedules (F5); doctor sign-up and own profile (`POST /doctors/signup`, `GET/PUT /doctors/me`) and the verification queue (`GET /admin/verifications`, `POST /admin/doctors/{id}/approve`, `POST /admin/doctors/{id}/reject {reason}`) (F6, F13). Queue, slots, booking and walk-in take `chamber_id`; without it the doctor's chamber for that day is used, so older clients keep working.
 
 **Planned:**
 
 | Method | Endpoint | Who | Feature |
 |---|---|---|---|
 | POST | `/auth/otp/send`, `/auth/otp/verify` | anyone | F10 |
-| POST | `/doctors/signup` | logged in | F6 |
-| PUT | `/doctors/me` | doctor | F6 profile |
 | GET/POST/DELETE | `/staff[/{userId}]` | doctor | F8 invite and remove assistants |
 | GET | `/chambers/{id}/checkin-qr` | staff | F2 QR code (a link with a signed chamber token) |
 | POST | `/appointments/phone` | staff | F25 book a future date for a caller |
@@ -351,7 +352,7 @@ chambers list, detail, add, edit, switch off, schedules (F5). Queue, slots, book
 | POST | `/appointments/{id}/review` | patient | F17 (only after done) |
 | GET | `/doctors/{id}/reviews` | anyone | F17 |
 | GET | `/dashboard?from=&to=` | doctor | F18 |
-| GET | `/admin/verifications` · POST `/admin/doctors/{id}/approve` · `/admin/hospitals/{id}/approve` | admin | F13 |
+| POST | `/admin/hospitals/{id}/approve` | admin | F13 hospital half (with F7) |
 | GET | `/reports/wait-time?from=&to=` | admin, doctor | F20 |
 | POST | `/payments/start`, `/payments/callback` | patient, gateway | F21 |
 
@@ -390,8 +391,8 @@ Worker, on a schedule:
 | HTTP | HTTPS only, `helmet` headers, CORS restricted to the real domain | ❌ (production) |
 | Privacy | the public queue shows serial numbers only; names and phones only for that chamber's staff | ✅ |
 | Data minimum | no medical data except an optional prescription; privacy policy page; never sell data | ❌ policy page |
-| Fake doctors | BMDC check by the admin before public; Verified badge | ❌ |
-| Admin actions | written to `audit_log` | ❌ |
+| Fake doctors | BMDC check by the admin before public; Verified badge | ✅ |
+| Admin actions | written to `audit_log` | ✅ doctor verification · ❌ other admin actions |
 | Backups | daily `mysqldump`, 14 days kept, one copy off the server | ❌ (production) |
 
 ## 15. Non-functional requirements
@@ -450,7 +451,7 @@ One Knex migration, written so existing demo and trial data are kept:
 |---|---|---|---|
 | 1 ✅ | F1–F4 save time | `appointments` + `queue_status` columns; queue service; queue page, My bookings, staff desk | tests pass; expected time and late notice show on the web |
 | 2 ✅ | F5 chambers | migration (section 18); chamber routes; booking by chamber | a doctor has 2 chambers with separate queues |
-| 3 | F6, F13, F7, F8 SaaS onboarding | doctor sign-up, verification page, hospital requests, `doctor_staff` | a new doctor goes live without the admin typing anything |
+| 3 🟡 | F6 ✅, F13 ✅ (doctors), F7, F8 SaaS onboarding | doctor sign-up, verification page, hospital requests, `doctor_staff` | a new doctor goes live without the admin typing anything |
 | 4 | F10, F14 OTP + SMS | `otp_codes`, outbox, worker, SMS adapter | OTP login works; "3 ahead" SMS arrives |
 | 5 | F20 wait-time report | report query on `checked_in_at`, `called_at`, `expected_at` | numbers ready for the trial |
 | 6 | F11, F15–F19, F25 | family, push, follow-up, reviews, dashboard, Bangla, phone booking | as time allows |

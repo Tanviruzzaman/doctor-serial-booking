@@ -30,8 +30,9 @@ function makeAuth(ctx) {
       .first();
     if (!user) throw new HttpError(401, 'UNAUTHORIZED', 'Please log in');
     if (user.role === 'doctor') {
-      const doc = await ctx.db('doctors').select('id').where({ user_id: user.id }).first();
+      const doc = await ctx.db('doctors').select('id', 'status').where({ user_id: user.id }).first();
       user.doctor_id = doc ? doc.id : null;
+      user.doctor_status = doc ? doc.status : null;
     }
     req.user = user;
   }

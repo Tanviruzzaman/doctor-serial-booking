@@ -90,11 +90,12 @@ Most of the later features depend on these.
 - **Patient benefit:** they see *"Dr. X: Popular on Sat/Mon, Labaid on Fri"* and book the chamber nearest to them.
 - **Doctor benefit:** one account for all their practice.
 
-#### F6. Doctor self sign-up, with BMDC verification ❌ (the admin creates doctors today)
+#### F6. Doctor self sign-up, with BMDC verification ✅ (built 24 Dec 2026, except the photo)
 - **What:** a doctor creates their own account and profile: photo, degree, BMDC number, specialty, experience, languages, about. The profile stays **pending** until the admin checks the BMDC number, then becomes public with a **Verified** badge.
 - **Why:** this is what turns the project into SaaS. If the admin has to type in every doctor, the system can't grow. Verification stops fake doctors.
 - **Patient benefit:** more doctors to choose from, and trust that every listed doctor is real.
 - **Doctor benefit:** they join in 5 minutes without waiting for anyone, and control their own information.
+- **Built:** the "Join as a doctor" page (`/doctor-signup`), linked from the menu, the home page and the patient sign-up page. While pending, the doctor can already add chambers and hours, but patients can't see or book them. If rejected, the doctor sees the reason, fixes the profile and it goes back to pending. After approval the BMDC number is locked. **Not built yet:** profile photo upload.
 
 #### F7. All-Bangladesh hospital list, plus "add a missing hospital" 🟡 (OSM import works; Rajshahi is the default)
 - **What:** import every hospital, clinic and diagnostic centre in the country from OpenStreetMap. A doctor who can't find their chamber's hospital adds it, and the admin approves it.
@@ -128,11 +129,12 @@ Most of the later features depend on these.
 - **What:** past visits by doctor and date, with a prescription later (F23).
 - **Patient benefit:** they know when they last saw the doctor and when the follow-up is due.
 
-#### F13. Admin verification queue ❌
+#### F13. Admin verification queue 🟡 (doctors built 24 Dec 2026; hospitals come with F7)
 - **What:** one page where the admin approves or rejects new doctors (by BMDC number) and new hospitals.
 - **Why:** F6 and F7 depend on it.
 - **Patient benefit:** trust.
 - **Doctor benefit:** quick approval.
+- **Built:** the admin's **Verify doctors** tab shows how many are waiting. Each card shows the BMDC number large, with a link to the BMDC website, plus degree, chambers and history. Approve, or reject with a reason the doctor sees. Every decision is saved in `audit_log`.
 
 ### Phase 2: What keeps people using it (about 3–4 weeks)
 
@@ -217,7 +219,7 @@ their assistants in Bangladesh, free for patients, and measured by the hours it 
 
 1. ~~**F1–F4** (save time)~~ ✅ done 24 Dec 2026.
 2. ~~**F5** multiple chambers~~ ✅ done 24 Dec 2026.
-3. **F6 + F13** doctor sign-up and verification, then **F7** and **F8**.
+3. ~~**F6 + F13** doctor sign-up and verification~~ ✅ done 24 Dec 2026. Next: **F7** (hospitals, with the hospital half of F13) and **F8**.
 4. **F10 + F14** OTP and SMS. Both need the same SMS gateway account.
 5. **F20** wait-time report, before the clinic trial in week 13.
 6. Everything else, if time allows.

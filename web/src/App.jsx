@@ -12,6 +12,7 @@ import QueueView from './pages/QueueView.jsx'
 import StaffPanel from './pages/StaffPanel.jsx'
 import DoctorPanel from './pages/DoctorPanel.jsx'
 import AdminPanel from './pages/AdminPanel.jsx'
+import DoctorSignup from './pages/DoctorSignup.jsx'
 
 function RequireRole({ roles, children }) {
   const { user, loading } = useAuth()
@@ -53,7 +54,8 @@ function Nav() {
             <NavLink to="/hospitals">Hospitals</NavLink>
             {user?.role === 'patient' && <NavLink to="/my">My bookings</NavLink>}
             {(user?.role === 'staff' || user?.role === 'admin') && <NavLink to="/staff">Queue desk</NavLink>}
-            {user?.role === 'doctor' && <NavLink to="/doctor">My chamber</NavLink>}
+            {user?.role === 'doctor' && <NavLink to="/doctor">My panel</NavLink>}
+            {!user && <NavLink to="/doctor-signup">For doctors</NavLink>}
             {user?.role === 'admin' && <NavLink to="/admin">Admin</NavLink>}
           </nav>
           <div className="nav-actions">
@@ -94,6 +96,7 @@ export default function App() {
           <Route path="/hospitals/:id" element={<HospitalDetail />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/doctor-signup" element={<DoctorSignup />} />
           <Route path="/doctors/:id" element={<DoctorDetail />} />
           <Route path="/queue/:doctorId" element={<QueueView />} />
           <Route path="/my" element={<RequireRole roles={['patient']}><MyBookings /></RequireRole>} />

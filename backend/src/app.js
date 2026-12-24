@@ -22,7 +22,7 @@ function createApp(ctx) {
   app.use('/api/hospitals', require('./routes/hospitals')(ctx, auth));
   app.get('/api/stats', async (_req, res) => {
     const [d, h, b] = await Promise.all([
-      ctx.db('doctors').where('active', true).count({ n: '*' }).first(),
+      ctx.db('doctors').where({ active: true, status: 'approved' }).count({ n: '*' }).first(),
       ctx.db('hospitals').count({ n: '*' }).first(),
       ctx.db('appointments').whereNot('status', 'cancelled').count({ n: '*' }).first(),
     ]);

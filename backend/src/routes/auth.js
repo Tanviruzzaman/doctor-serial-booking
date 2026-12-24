@@ -4,7 +4,15 @@ const { HttpError, PHONE_RE, requireFields, toIso } = require('../lib/util');
 const { signToken } = require('../middleware/auth');
 
 function publicUser(u) {
-  return { id: u.id, name: u.name, phone: u.phone, role: u.role, doctor_id: u.doctor_id ?? null };
+  return {
+    id: u.id,
+    name: u.name,
+    phone: u.phone,
+    role: u.role,
+    doctor_id: u.doctor_id ?? null,
+    // For doctors: pending, approved or rejected (F6). Patients see only approved doctors.
+    ...(u.role === 'doctor' ? { doctor_status: u.doctor_status ?? null } : {}),
+  };
 }
 
 module.exports = function authRoutes(ctx, { requireAuth }) {
@@ -43,6 +51,7 @@ module.exports = function authRoutes(ctx, { requireAuth }) {
     if (user.role === 'doctor') {
       const doc = await ctx.db('doctors').where({ user_id: user.id }).first();
       user.doctor_id = doc ? doc.id : null;
+      user.doctor_status = doc ? doc.status : null;
     }
     res.json({ token: signToken(ctx, user), user: publicUser(user) });
   });

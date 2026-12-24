@@ -11,16 +11,26 @@ module.exports = function chamberRoutes(ctx, { requireAuth, optionalAuth }) {
   const r = express.Router();
   const owner = requireAuth('admin', 'doctor');
 
+  /** Chambers of a doctor not verified yet are seen only by that doctor, their staff and the admin. */
+  async function visible(user, doctorId) {
+    if (canManageDoctor(user, doctorId)) return true;
+    const d = await ctx.db('doctors').where({ id: doctorId }).first();
+    return !!d && d.active && d.status === 'approved';
+  }
+
   // ?doctor_id= (required). ?all=1 also lists switched-off chambers, for the doctor or admin.
   r.get('/', optionalAuth, async (req, res) => {
     const doctorId = toId(req.query.doctor_id, 'doctor_id');
+    if (!(await visible(req.user, doctorId))) return res.json([]);
     const all = (req.query.all === '1' || req.query.all === 'true') && canManageDoctor(req.user, doctorId);
     const map = await chambersByDoctor(ctx.db, [doctorId], { activeOnly: !all });
-    res.json(map.get(doctorId));
+    return res.json(map.get(doctorId));
   });
 
-  r.get('/:id', async (req, res) => {
-    res.json(await getChamber(ctx.db, toId(req.params.id)));
+  r.get('/:id', optionalAuth, async (req, res) => {
+    const c = await getChamber(ctx.db, toId(req.params.id));
+    if (!(await visible(req.user, c.doctor_id))) throw new HttpError(404, 'CHAMBER_NOT_FOUND', 'Chamber not found');
+    res.json(c);
   });
 
   // {hospital_id?, name?, address?, area?, room?, fee?}. The admin also sends doctor_id.
