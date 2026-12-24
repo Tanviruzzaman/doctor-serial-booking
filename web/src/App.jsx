@@ -14,6 +14,9 @@ import DoctorPanel from './pages/DoctorPanel.jsx'
 import AdminPanel from './pages/AdminPanel.jsx'
 import DoctorSignup from './pages/DoctorSignup.jsx'
 import JoinStaff from './pages/JoinStaff.jsx'
+import Notifications from './pages/Notifications.jsx'
+import { api } from './api'
+import { usePoll } from './hooks'
 
 function RequireRole({ roles, children }) {
   const { user, loading } = useAuth()
@@ -62,6 +65,7 @@ function Nav() {
           <div className="nav-actions">
             {user ? (
               <>
+                <Bell userId={user.id} />
                 <span className="user-pill" title={user.phone}>👤 {user.name}</span>
                 <button className="outline" onClick={() => { logout(); navigate('/') }}>Log out</button>
               </>
@@ -84,6 +88,17 @@ function Nav() {
   )
 }
 
+/** Unread alerts (F14), checked every 30 seconds. */
+function Bell({ userId }) {
+  const { data } = usePoll(() => api('/notifications'), [userId], 30000)
+  const n = data?.unread || 0
+  return (
+    <NavLink to="/notifications" className="bell" title="Notifications" aria-label={`Notifications${n ? `, ${n} new` : ''}`}>
+      🔔{n > 0 && <span className="count">{n}</span>}
+    </NavLink>
+  )
+}
+
 export default function App() {
   const { pathname } = useLocation()
   return (
@@ -99,6 +114,7 @@ export default function App() {
           <Route path="/register" element={<Register />} />
           <Route path="/doctor-signup" element={<DoctorSignup />} />
           <Route path="/join-staff" element={<JoinStaff />} />
+          <Route path="/notifications" element={<Notifications />} />
           <Route path="/doctors/:id" element={<DoctorDetail />} />
           <Route path="/queue/:doctorId" element={<QueueView />} />
           <Route path="/my" element={<RequireRole roles={['patient']}><MyBookings /></RequireRole>} />

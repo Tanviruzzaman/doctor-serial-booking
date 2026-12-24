@@ -4,10 +4,12 @@ const { HttpError } = require('./lib/util');
 const { makeAuth } = require('./middleware/auth');
 
 /**
- * ctx = { db, jwtSecret, jwtExpiresIn, tz, maxBookingDaysAhead, now }
- * `now` is a function so tests can control the clock.
+ * ctx = { db, jwtSecret, jwtExpiresIn, tz, maxBookingDaysAhead, now, sms, showTestCodes }
+ * `now` is a function so tests can control the clock. `sms` comes from src/providers/sms.js
+ * (test mode by default); showTestCodes puts OTP codes in the answer while in test mode.
  */
 function createApp(ctx) {
+  if (!ctx.sms) ctx.sms = require('./providers/sms').createSms({ provider: 'console' });
   const app = express();
   const auth = makeAuth(ctx);
 
@@ -21,6 +23,9 @@ function createApp(ctx) {
   app.use('/api/chambers', require('./routes/chambers')(ctx, auth));
   app.use('/api/hospitals', require('./routes/hospitals')(ctx, auth));
   app.use('/api/staff', require('./routes/staff')(ctx, auth));
+  app.use('/api/otp', require('./routes/otp')(ctx, auth));
+  app.use('/api/notifications', require('./routes/notifications')(ctx, auth));
+  app.get('/api/sms-mode', (_req, res) => res.json({ test_mode: !!ctx.sms.testMode, provider: ctx.sms.name }));
   app.get('/api/stats', async (_req, res) => {
     const [d, h, b] = await Promise.all([
       ctx.db('doctors').where({ active: true, status: 'approved' }).count({ n: '*' }).first(),

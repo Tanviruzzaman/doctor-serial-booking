@@ -14,6 +14,13 @@ const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   tz: process.env.APP_TZ || 'Asia/Dhaka',
   maxBookingDaysAhead: Number(process.env.MAX_BOOKING_DAYS_AHEAD || 30),
+  // F10/F14. console = test mode (nothing sent). http = a real gateway; see src/providers/sms.js.
+  sms: {
+    provider: process.env.SMS_PROVIDER || 'console',
+    url: process.env.SMS_HTTP_URL || '',
+    failWords: (process.env.SMS_HTTP_FAIL_WORDS || '').split(',').map((w) => w.trim()).filter(Boolean),
+  },
+  production: process.env.NODE_ENV === 'production',
 };
 
 module.exports = config;

@@ -426,3 +426,12 @@ tr.faded td { color: var(--muted); }
 .subcard { border: 1px dashed var(--brand); border-radius: 12px; padding: 0.9rem 1rem; background: var(--brand-50, #f0faf8); }
 .picker .row > select { max-width: 16rem; }
 ul.plain { list-style: none; padding: 0; margin: 0; }
+
+/* Two-way switch (SMS code / password) */
+.seg { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+
+/* Notification bell in the menu (F14) */
+.bell { position: relative; }
+.bell .count { position: absolute; top: -2px; right: -6px; background: #dc2626; color: #fff; border-radius: 999px; font-size: 0.7rem; padding: 0 0.35rem; line-height: 1.2rem; }
+.note-item { padding: 0.75rem 0; border-bottom: 1px solid var(--border); }
+.note-item.unread { font-weight: 600; }

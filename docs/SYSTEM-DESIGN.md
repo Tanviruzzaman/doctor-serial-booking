@@ -203,11 +203,11 @@ New:
 **queue_status** ✅: `doctor_id`, `date`, `current_serial`, `avg_minutes_per_patient`, `is_paused`, `last_called_at`.
 Changed ✅: key is (`chamber_id`, `date`), with `doctor_id` kept. Added: `delay_minutes`, `delay_note`, `delay_set_at` (F3).
 
-**notifications** (new, the outbox, section 12): `id`, `user_id`, `phone`, `appointment_id`, `channel` (sms, push, in_app), `type`, `body`, `status` (pending, sent, failed), `tries`, `dedupe_key` (unique), `created_at`, `sent_at`, `read_at`.
+**notifications** ✅ (25 Dec 2026, the outbox, section 12): `id`, `user_id`, `phone`, `appointment_id`, `channel` (sms, in_app; push later), `type` (booked, next, ahead3, late, leave, reminder), `body`, `status` (pending, sent, failed), `tries`, `next_try_at`, `error`, `dedupe_key` (unique), `created_at`, `sent_at`, `read_at`. OTP codes are never written here.
 
 **device_tokens** (new, F15): `user_id`, `token` (unique), `platform`, `updated_at`.
 
-**otp_codes** (new, F10): `phone`, `code_hash`, `expires_at` (5 minutes), `tries`, `created_at`.
+**otp_codes** ✅ (25 Dec 2026, F10): `id`, `phone`, `purpose` (login, register), `code_hash` (HMAC-SHA256), `tries`, `expires_at` (5 minutes), `used_at`, `created_at`. Also `users.phone_verified_at`.
 
 **reviews** (new, F17): `id`, `appointment_id` (unique: one review per visit), `patient_id`, `doctor_id`, `rating` (1–5), `comment`, `created_at`.
 
@@ -336,7 +336,7 @@ All under `/api`, JSON, token as `Authorization: Bearer <token>`. Errors are `{"
 
 **Built** ✅ (full list in the [README](../README.md)): register, login, me (and `PUT /me` travel time); doctors search, detail, slots, schedules, leaves;
 appointments book, cancel, my, check-in, done, no-show; walk-in; queue view, list, next, pause, delay, settings; hospitals CRUD; admin doctors, staff, reports; stats;
-chambers list, detail, add, edit, switch off, schedules (F5); doctor sign-up and own profile (`POST /doctors/signup`, `GET/PUT /doctors/me`) and the verification queue (`GET /admin/verifications`, `POST /admin/doctors/{id}/approve`, `POST /admin/doctors/{id}/reject {reason}`) (F6, F13); hospital requests (`POST /hospitals` by a doctor, `GET /hospitals/mine/requests`, `GET /admin/hospital-requests`, `POST /admin/hospitals/{id}/approve|reject|merge`) and `GET /hospitals/meta/districts` (F7); assistants (`GET /staff`, `POST /staff/invites`, `POST /staff/invites/{id}/code`, `DELETE /staff/invites/{id}`, `DELETE /staff/{userId}`, `POST /staff/join`) (F8). Queue, slots, booking and walk-in take `chamber_id`; without it the doctor's chamber for that day is used, so older clients keep working.
+chambers list, detail, add, edit, switch off, schedules (F5); doctor sign-up and own profile (`POST /doctors/signup`, `GET/PUT /doctors/me`) and the verification queue (`GET /admin/verifications`, `POST /admin/doctors/{id}/approve`, `POST /admin/doctors/{id}/reject {reason}`) (F6, F13); hospital requests (`POST /hospitals` by a doctor, `GET /hospitals/mine/requests`, `GET /admin/hospital-requests`, `POST /admin/hospitals/{id}/approve|reject|merge`) and `GET /hospitals/meta/districts` (F7); assistants (`GET /staff`, `POST /staff/invites`, `POST /staff/invites/{id}/code`, `DELETE /staff/invites/{id}`, `DELETE /staff/{userId}`, `POST /staff/join`) (F8); OTP (`POST /otp/send`, `/otp/login`, `/otp/register`), notifications (`GET /notifications`, `POST /notifications/read-all`, `POST /notifications/{id}/read`), `GET /admin/notifications`, `GET /sms-mode` (F10, F14). Queue, slots, booking and walk-in take `chamber_id`; without it the doctor's chamber for that day is used, so older clients keep working.
 
 **Planned:**
 
@@ -347,7 +347,6 @@ chambers list, detail, add, edit, switch off, schedules (F5); doctor sign-up and
 | POST | `/appointments/phone` | staff | F25 book a future date for a caller |
 | POST | `/appointments/{id}/follow-up` | staff, doctor | F16 `{days}` |
 | GET/POST/PUT/DELETE | `/family[/{id}]` | patient | F11 |
-| GET/PUT | `/notifications`, `/notifications/{id}/read` | logged in | in-app alerts |
 | POST | `/devices` | patient | F15 push token |
 | POST | `/appointments/{id}/review` | patient | F17 (only after done) |
 | GET | `/doctors/{id}/reviews` | anyone | F17 |
@@ -368,7 +367,7 @@ Worker, on a schedule:
 
 - **Channels:** push if the user has a device token, otherwise SMS. Every notification also shows in the app and website (`in_app`).
 - **Why an outbox:** if the server crashes after a booking, the message is still in the table and gets sent. The API stays fast even when the gateway is slow.
-- **SMS adapter:** `providers/sms.js` has one function, `send(phone, text)`. In development a console adapter prints the message instead of sending it, so it costs nothing.
+- **SMS adapter:** `src/providers/sms.js` has one function, `send(phone, text)`. `console` (test mode, the default) prints the message instead of sending it, so it costs nothing; `http` calls any gateway whose send address is put in `SMS_HTTP_URL` with `{phone880}`/`{phone}` and `{text}`. Built 25 Dec 2026, with the worker in `src/worker.js`.
 - **Cost control:** SMS per doctor per month is counted against the plan (section 5). Messages are short, in Bangla (Unicode).
 
 ## 13. Live updates
@@ -384,7 +383,7 @@ Worker, on a schedule:
 | Sessions | JWT signed with a secret from `.env`, with an expiry | ✅ |
 | Roles | `requireAuth('staff', 'doctor', 'admin')` on each route | ✅ |
 | Tenant isolation | `canManageDoctor` today → `canManageChamber` (through `doctor_staff`) | ✅ / ❌ |
-| OTP | 6 digits, hashed, valid 5 minutes, at most 5 tries, at most 3 sends per hour per phone | ❌ |
+| OTP | 6 digits, hashed, valid 5 minutes, at most 5 tries, at most 3 sends per hour per phone | ✅ |
 | Rate limits | login, register, OTP and booking per IP and per phone (`express-rate-limit`) | ❌ |
 | Input checks | a validation library (zod) for every body and query | 🟡 hand-written today |
 | HTTP | HTTPS only, `helmet` headers, CORS restricted to the real domain | ❌ (production) |
@@ -451,7 +450,7 @@ One Knex migration, written so existing demo and trial data are kept:
 | 1 ✅ | F1–F4 save time | `appointments` + `queue_status` columns; queue service; queue page, My bookings, staff desk | tests pass; expected time and late notice show on the web |
 | 2 ✅ | F5 chambers | migration (section 18); chamber routes; booking by chamber | a doctor has 2 chambers with separate queues |
 | 3 ✅ | F6, F13, F7, F8 SaaS onboarding | doctor sign-up, verification page, hospital requests, staff invites | a new doctor goes live without the admin typing anything |
-| 4 | F10, F14 OTP + SMS | `otp_codes`, outbox, worker, SMS adapter | OTP login works; "3 ahead" SMS arrives |
+| 4 ✅ | F10, F14 OTP + SMS (test mode until a gateway account exists) | `otp_codes`, outbox, worker, SMS adapter | OTP login works; "3 ahead" SMS arrives |
 | 5 | F20 wait-time report | report query on `checked_in_at`, `called_at`, `expected_at` | numbers ready for the trial |
 | 6 | F11, F15–F19, F25 | family, push, follow-up, reviews, dashboard, Bangla, phone booking | as time allows |
 | 7 | F21–F24 | payments, subscriptions, prescriptions, hospital admins | future work in the report if time runs out |

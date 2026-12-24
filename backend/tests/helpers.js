@@ -24,14 +24,26 @@ async function setup() {
     set: (iso) => { current = new Date(iso); },
     addMinutes: (m) => { current = new Date(current.getTime() + m * 60000); },
   };
-  const app = createApp({
+  // A fake SMS gateway: records what would be sent; set sms.fail = true to make it fail.
+  const sms = {
+    name: 'console', testMode: true, fail: false, sent: [],
+    async send(phone, text) {
+      if (sms.fail) throw new Error('gateway down');
+      sms.sent.push({ phone, text });
+      return { id: String(sms.sent.length) };
+    },
+  };
+  const ctx = {
     db,
     jwtSecret: 'test-secret',
     jwtExpiresIn: '1h',
     tz: 'Asia/Dhaka',
     maxBookingDaysAhead: 30,
     now: () => current,
-  });
+    sms,
+    showTestCodes: true,
+  };
+  const app = createApp(ctx);
   const api = request(app);
 
   async function login(phone, password) {
@@ -40,7 +52,7 @@ async function setup() {
     return { token: res.body.token, user: res.body.user, auth: { Authorization: `Bearer ${res.body.token}` } };
   }
 
-  return { db, api, clock, login, close: () => db.destroy() };
+  return { db, api, clock, login, ctx, sms, close: () => db.destroy() };
 }
 
 module.exports = { setup };

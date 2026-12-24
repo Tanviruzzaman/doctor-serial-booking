@@ -1,3 +1,4 @@
+const notify = require('./notify');
 const crypto = require('node:crypto');
 const { isMysql } = require('../db');
 const {
@@ -295,6 +296,7 @@ async function book(ctx, { patientId, chamber: picked, date }) {
       booked_at: ctx.now(),
       expected_at: expected,
     });
+    await notify.booked(ctx, trx, id); // F14: "Serial #12 booked, about 7:40 PM"
     return getAppointment(ctx, id, trx);
   });
 }
@@ -589,6 +591,12 @@ async function callNext(ctx, { chamber: picked }) {
 
     if (next) {
       await trx('appointments').where({ id: next.id }).update({ status: 'in_progress', called_at: now });
+      // F14: "you're next" and "3 patients before you, start coming".
+      const rest = open.filter((a) => a.id !== next.id);
+      const order = chamber.require_checkin
+        ? [...rest.filter((a) => a.status === 'waiting'), ...rest.filter((a) => a.status !== 'waiting')]
+        : rest;
+      await notify.afterNext(ctx, trx, order);
     }
     await trx('queue_status')
       .where({ chamber_id: chamber.id, date })
@@ -632,6 +640,7 @@ async function setDelay(ctx, { chamber, minutes, note }) {
         ? { delay_minutes: minutes, delay_note: text || null, delay_set_at: ctx.now() }
         : { delay_minutes: 0, delay_note: null, delay_set_at: null }
     );
+    if (minutes > 0) await notify.late(ctx, trx, { chamberId: chamber.id, date, minutes }); // F14
   });
   return queueList(ctx, { chamber, date });
 }
@@ -697,11 +706,15 @@ async function addLeave(ctx, { doctorId, fromDate, toDate, reason }) {
       reason: reason ? String(reason).trim().slice(0, 200) || null : null,
       created_at: ctx.now(),
     });
-    const cancelled = await trx('appointments')
+    const ids = await trx('appointments')
       .where({ doctor_id: doctorId })
       .whereBetween('date', [fromDate, toDate])
       .whereIn('status', WAITING)
-      .update({ status: 'cancelled', cancel_reason: 'doctor_leave' });
+      .pluck('id');
+    const cancelled = ids.length
+      ? await trx('appointments').whereIn('id', ids).update({ status: 'cancelled', cancel_reason: 'doctor_leave' })
+      : 0;
+    await notify.leave(ctx, trx, ids); // F14: "doctor on leave, your serial is cancelled"
     const leave = await trx('doctor_leaves').where({ id }).first();
     return { leave: formatLeave(leave), cancelled_bookings: Number(cancelled) };
   });

@@ -95,7 +95,25 @@ Demo after `npm run seed`: Dr. Shirin Akhter asked for "Green Leaf Clinic", whic
 
 Only a hash of the code is stored; 5 wrong tries close the invite; at most 5 assistants and open invites per doctor.
 
-Not built yet: SMS and push notifications, profile photo, full Bangla language.
+## Log in with an SMS code, and SMS alerts (F10 + F14, added 25 Dec 2026)
+
+| Feature | Where |
+|---|---|
+| Log in or create an account with a 6-digit SMS code, no password (the password option stays) | web `/login`, `/register` |
+| Alerts: booked (with time), you're next, 3 patients before you, running late, leave, 8 AM reminder | SMS + 🔔 bell, web `/notifications` |
+| Every SMS with its status (pending, sent, failed); failed ones retried after 1, 5, 15 minutes | web `/admin/messages` |
+
+**Test mode (the default):** no SMS company is set up yet, so nothing is sent and nothing costs money. Messages are
+printed in the API window, OTP codes are also shown on screen (not when `NODE_ENV=production`), and the admin's
+SMS tab lists them. To send real SMS, open an account with a Bangladeshi SMS gateway (it needs your NID and prepaid
+balance), then put two lines in `backend/.env` (see `.env.example`):
+
+```
+SMS_PROVIDER=http
+SMS_HTTP_URL=https://<gateway>/send?api_key=<KEY>&senderid=<ID>&number={phone880}&message={text}
+```
+
+Not built yet: push notifications, profile photo, full Bangla language.
 The mobile app does not show F1–F5 yet, but it still works: without a chamber, the server picks the doctor's chamber for that day.
 
 ## 1. Install once
@@ -229,6 +247,11 @@ Errors are `{"error": "CODE", "message": "..."}`.
 | POST · DELETE | `/staff/invites/{id}/code` · `/staff/invites/{id}` | doctor | New code · cancel the invite |
 | DELETE | `/staff/{userId}` | doctor | Remove my assistant |
 | POST | `/staff/join` | anyone | `{phone, code, password, name?}` → login token as the doctor's assistant |
+| POST | `/otp/send` | anyone | `{phone, purpose: login \| register}` → `{sent, expires_in, dev_code}` (`dev_code` only in test mode) |
+| POST | `/otp/login` · `/otp/register` | anyone | `{phone, code}` · `{phone, code, name}` → `{token, user}` |
+| GET | `/notifications` | logged in | My alerts and unread count; `POST /notifications/read-all`, `/notifications/{id}/read` |
+| GET | `/admin/notifications?status=` | admin | The SMS outbox, newest 100 |
+| GET | `/sms-mode` | anyone | `{test_mode, provider}` |
 | GET | `/reports?from=&to=` | admin | Bookings per day, no-show rate, avg minutes |
 | GET | `/hospitals?q=&district=&division=&type=&bookable=1&mine=1` | anyone | Listed hospitals (`mine=1`: also the ones you asked for) |
 | GET | `/hospitals/meta/districts` | anyone | 8 divisions and 64 districts, with hospital counts |

@@ -209,6 +209,22 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
     res.json({ merged: id, into_id: intoId, chambers_moved: moved });
   });
 
+  // The SMS outbox (F14): newest 100 messages, with counts. In test mode this is where to see them.
+  r.get('/notifications', async (req, res) => {
+    const q = ctx.db('notifications').orderBy('id', 'desc').limit(100);
+    if (req.query.status) q.where({ status: req.query.status });
+    const rows = await q;
+    const counts = await ctx.db('notifications').select('status').count({ n: '*' }).groupBy('status');
+    res.json({
+      test_mode: !!ctx.sms.testMode,
+      counts: Object.fromEntries(counts.map((c) => [c.status, Number(c.n)])),
+      items: rows.map((n) => ({
+        id: n.id, phone: n.phone, type: n.type, body: n.body, status: n.status, tries: n.tries, error: n.error,
+        created_at: new Date(n.created_at).toISOString(), sent_at: n.sent_at ? new Date(n.sent_at).toISOString() : null,
+      })),
+    });
+  });
+
   r.get('/staff', async (_req, res) => {
     const rows = await ctx.db('users').where({ role: 'staff' }).orderBy('name');
     res.json(rows.map(publicUser));

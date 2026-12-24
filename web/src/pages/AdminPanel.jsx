@@ -20,6 +20,7 @@ export default function AdminPanel() {
         <NavLink to="/admin/hospitals">Hospitals</NavLink>
         <NavLink to="/admin/staff">Staff</NavLink>
         <NavLink to="/admin/reports">Reports</NavLink>
+        <NavLink to="/admin/messages">SMS</NavLink>
       </div>
       <Routes>
         <Route index element={<DoctorsAdmin />} />
@@ -28,6 +29,7 @@ export default function AdminPanel() {
         <Route path="hospitals" element={<HospitalsAdmin />} />
         <Route path="staff" element={<StaffAdmin />} />
         <Route path="reports" element={<Reports />} />
+        <Route path="messages" element={<MessagesAdmin />} />
       </Routes>
     </>
   )
@@ -257,6 +259,58 @@ function VerificationsAdmin({ onChange }) {
         </div>
       ))}
     </>
+  )
+}
+
+const SMS_BADGE = { sent: 'ok', pending: 'skipped', failed: 'cancelled' }
+
+/** The SMS outbox (F14). In test mode nothing is sent, so this is where you see the messages. */
+function MessagesAdmin() {
+  const [status, setStatus] = useState('')
+  const { data, error } = usePoll(() => api(`/admin/notifications${status ? `?status=${status}` : ''}`), [status], 10000)
+  const counts = data?.counts || {}
+  return (
+    <div className="card">
+      <div className="row spread">
+        <h2>SMS messages</h2>
+        <div className="row">
+          {['', 'pending', 'sent', 'failed'].map((s) => (
+            <button key={s || 'all'} className={status === s ? '' : 'secondary'} onClick={() => setStatus(s)}>
+              {s ? `${s[0].toUpperCase()}${s.slice(1)} (${counts[s] ?? 0})` : 'All'}
+            </button>
+          ))}
+        </div>
+      </div>
+      {data?.test_mode && (
+        <div className="notice warn">
+          <span className="icon">🧪</span>
+          <div><p><strong>Test mode:</strong> these messages are not really sent (no SMS company is set up yet). &quot;Sent&quot; means
+            the system would have sent it. To send real SMS, set <code>SMS_PROVIDER=http</code> and <code>SMS_HTTP_URL</code> in
+            <code>backend/.env</code> (see <code>.env.example</code>).</p></div>
+        </div>
+      )}
+      {error && <p className="error">{error.message}</p>}
+      {data?.items.length === 0 && <p className="muted">No messages yet.</p>}
+      {data?.items.length > 0 && (
+        <table>
+          <thead><tr><th>When</th><th>To</th><th>Type</th><th>Message</th><th>Status</th></tr></thead>
+          <tbody>
+            {data.items.map((n) => (
+              <tr key={n.id}>
+                <td className="small muted">{formatWhen(n.created_at)}</td>
+                <td className="small">{n.phone || 'app only'}</td>
+                <td className="small">{n.type}</td>
+                <td className="bn small" lang="bn">{n.body}</td>
+                <td>
+                  <span className={`badge ${SMS_BADGE[n.status] || ''}`}>{n.status}</span>
+                  {n.error && <div className="error small">{n.error} (tries: {n.tries})</div>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   )
 }
 

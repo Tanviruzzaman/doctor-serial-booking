@@ -115,11 +115,12 @@ Most of the later features depend on these.
 - **What:** a doctor without an assistant runs the queue from their own panel.
 - **Status:** built 24 Dec 2026. The doctor panel now has the same controls as the staff desk (Next, pause, running late, walk-in, check-in).
 
-#### F10. Phone OTP login ❌ (password login today)
+#### F10. Phone OTP login ✅ (built 25 Dec 2026, in SMS test mode until an SMS account is set up)
 - **What:** log in with a 6-digit code sent by SMS instead of a password.
 - **Why:** many patients forget passwords. OTP also proves the phone number is really theirs, and SMS alerts (F14) depend on correct numbers.
 - **Patient benefit:** nothing to remember.
 - **Doctor benefit:** fewer fake bookings from fake numbers.
+- **Built:** Log in and Create account have an **SMS code** option, and it's the default; the password option stays. The code is 6 digits, valid 5 minutes, stored only as a hash, closed after 5 wrong tries, at most 3 per phone per hour and 60 seconds apart. Logging in by code marks the number as verified.
 
 #### F11. Family members ❌
 - **What:** one account books for a mother, father or child. Each booking shows the family member's name.
@@ -140,11 +141,12 @@ Most of the later features depend on these.
 
 ### Phase 2: What keeps people using it (about 3–4 weeks)
 
-#### F14. SMS alerts ❌
+#### F14. SMS alerts ✅ (built 25 Dec 2026, in SMS test mode until an SMS account is set up)
 - **What:** *"Booked #12, about 7:40 PM"*, *"3 patients before you, please start coming"*, *"You're next"*, *"Doctor is on leave tomorrow"*. Sent in Bangla through a Bangladeshi SMS gateway.
 - **Why:** many patients don't have the app or mobile data. SMS reaches every phone.
 - **Patient benefit:** no need to watch the queue all evening; the phone tells them when to go.
 - **Doctor benefit:** reminders cut no-shows, and no-shows are lost income.
+- **Built:** alerts go into an **outbox** table in the same transaction as the booking, Next, running late or leave, and a worker sends them every 5 seconds. A failed SMS is tried again after 1, 5 and 15 minutes, then marked failed. The alerts are: booked (with expected time), you're next, 3 patients before you (only to those not yet arrived), running late (with the new time), leave (serial cancelled) and an 8 AM reminder. Patients also see them under the 🔔 bell, and the admin sees every message under **Admin → SMS**. **Test mode** (`SMS_PROVIDER=console`, the default) sends nothing and prints the messages in the server log. To go live, open an account with any Bangladeshi SMS gateway and set `SMS_PROVIDER=http` and `SMS_HTTP_URL` in `backend/.env`.
 
 #### F15. Push notifications (Firebase) ❌
 - **What:** the same alerts as F14, free, for app users.
@@ -222,7 +224,7 @@ their assistants in Bangladesh, free for patients, and measured by the hours it 
 1. ~~**F1–F4** (save time)~~ ✅ done 24 Dec 2026.
 2. ~~**F5** multiple chambers~~ ✅ done 24 Dec 2026.
 3. ~~**F6 + F13** doctor sign-up and verification~~ ✅ and ~~**F7** hospitals~~ ✅ done 24 Dec 2026. ~~**F8** assistants~~ ✅ done 24 Dec 2026.
-4. **F10 + F14** OTP and SMS. Both need the same SMS gateway account.
+4. ~~**F10 + F14** OTP and SMS~~ ✅ done 25 Dec 2026 in test mode. Real SMS needs an SMS gateway account in your name (NID and payment), then two lines in `.env`.
 5. **F20** wait-time report, before the clinic trial in week 13.
 6. Everything else, if time allows.
 

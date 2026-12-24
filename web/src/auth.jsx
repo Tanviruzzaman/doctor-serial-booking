@@ -22,6 +22,13 @@ export function AuthProvider({ children }) {
     return res.user
   }
 
+  /** Saves a login that came from another route, e.g. OTP login or sign-up (F10). */
+  function acceptSession(res) {
+    setToken(res.token)
+    setUser(res.user)
+    return res.user
+  }
+
   async function register(name, phone, password) {
     const res = await api('/register', { method: 'POST', body: { name, phone, password } })
     setToken(res.token)
@@ -59,7 +66,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, signupDoctor, joinAsStaff, refresh, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, signupDoctor, joinAsStaff, acceptSession, refresh, logout }}>
       {children}
     </AuthContext.Provider>
   )
