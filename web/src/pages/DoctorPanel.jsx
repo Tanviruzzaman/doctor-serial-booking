@@ -1,0 +1,15 @@
+import { useAuth } from '../auth.jsx'
+import QueueBoard from '../components/QueueBoard.jsx'
+import ScheduleEditor from '../components/ScheduleEditor.jsx'
+
+export default function DoctorPanel() {
+  const { user } = useAuth()
+  if (!user.doctor_id) return <p className="error">Your account has no doctor profile. Ask the admin.</p>
+  return (
+    <>
+      <h1>My chamber</h1>
+      <QueueBoard doctorId={user.doctor_id} />
+      <ScheduleEditor doctorId={user.doctor_id} />
+    </>
+  )
+}

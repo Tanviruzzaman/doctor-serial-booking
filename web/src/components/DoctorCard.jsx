@@ -1,0 +1,58 @@
+import { Link } from 'react-router-dom'
+import { DAY_SHORT, SPECIALTIES } from '../content'
+
+const AVATAR_COLORS = ['#0f766e', '#0369a1', '#7c3aed', '#be185d', '#b45309', '#15803d']
+
+function initials(name) {
+  return name.replace(/^Dr\.?\s*/i, '').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
+}
+
+/**
+ * Doctor card. `hideHospital` is used on a hospital's own page, where repeating
+ * the hospital name and address on every card adds nothing.
+ */
+export default function DoctorCard({ doctor: d, hideHospital = false }) {
+  const sp = SPECIALTIES.find((s) => s.value === d.specialty)
+  const color = AVATAR_COLORS[d.id % AVATAR_COLORS.length]
+  return (
+    <div className="card doctor-card">
+      <div className="doctor-head">
+        <div className="avatar" style={{ background: color }}>{initials(d.name)}</div>
+        <div className="doctor-name">
+          <h3>{d.name}</h3>
+          {d.degree && <div className="degree" title={d.degree}>{d.degree}</div>}
+        </div>
+      </div>
+
+      {d.specialty && (
+        <div><span className="chip" title={sp ? `${d.specialty} · ${sp.bn}` : d.specialty}>{sp?.icon} {d.specialty}</span></div>
+      )}
+
+      {!hideHospital && (
+        <div className="doctor-info">
+          {d.hospital ? (
+            <div className="line">🏥 <Link to={`/hospitals/${d.hospital.id}`}>{d.hospital.name}</Link></div>
+          ) : d.chamber && <div className="line">🏥 <span>{d.chamber}</span></div>}
+          {(d.hospital?.address || d.area) && <div className="line">📍 <span>{d.hospital?.address || d.area}</span></div>}
+        </div>
+      )}
+
+      {d.days?.length > 0 && (
+        <div className="days" aria-label="Days the doctor sits">
+          {DAY_SHORT.map((day, i) => (
+            <span key={day} className={d.days.includes(i) ? 'day on' : 'day'}>{day}</span>
+          ))}
+        </div>
+      )}
+
+      <div className="doctor-foot">
+        <div>
+          <div className="muted small">Consultation fee</div>
+          <div className="fee">৳{d.fee ?? '–'}</div>
+        </div>
+        <Link to={`/doctors/${d.id}`} className="profile-link">Profile</Link>
+      </div>
+      <Link to={`/doctors/${d.id}`} className="block-link"><button className="block">সিরিয়াল নিন · Book serial</button></Link>
+    </div>
+  )
+}
