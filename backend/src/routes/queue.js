@@ -2,7 +2,10 @@ const express = require('express');
 const { HttpError, isValidDate, todayIn, toId } = require('../lib/util');
 const { assertCanManageDoctor } = require('../middleware/auth');
 const queue = require('../services/queue');
+const { resolveChamber } = require('../services/chambers');
 
+// Every queue route takes the doctor in the path and the chamber as ?chamber_id= (or in the body).
+// Without a chamber, the doctor's chamber for that day is used (see resolveChamber).
 module.exports = function queueRoutes(ctx, { requireAuth, optionalAuth }) {
   const r = express.Router();
 
@@ -12,52 +15,61 @@ module.exports = function queueRoutes(ctx, { requireAuth, optionalAuth }) {
     return date;
   }
 
+  function chamberParam(req) {
+    return req.query.chamber_id ?? (req.body && req.body.chamber_id);
+  }
+
   // Public live queue. With a patient's token it also returns their place and estimated wait.
   r.get('/:doctorId', optionalAuth, async (req, res) => {
-    res.json(await queue.queueView(ctx, {
+    const date = dateParam(req);
+    const chamber = await resolveChamber(ctx, {
       doctorId: toId(req.params.doctorId),
-      date: dateParam(req),
-      user: req.user,
-    }));
+      chamberId: chamberParam(req),
+      date,
+      patientId: req.user && req.user.role === 'patient' ? req.user.id : null,
+    });
+    res.json(await queue.queueView(ctx, { chamber, date, user: req.user }));
   });
 
   const staff = requireAuth('staff', 'doctor', 'admin');
 
-  r.get('/:doctorId/list', staff, async (req, res) => {
+  /** The chamber a staff request is about, after checking the user manages its doctor. */
+  async function managedChamber(req, date) {
     const doctorId = toId(req.params.doctorId);
     assertCanManageDoctor(req.user, doctorId);
-    res.json(await queue.queueList(ctx, { doctorId, date: dateParam(req) }));
+    return resolveChamber(ctx, { doctorId, chamberId: chamberParam(req), date });
+  }
+
+  r.get('/:doctorId/list', staff, async (req, res) => {
+    const date = dateParam(req);
+    res.json(await queue.queueList(ctx, { chamber: await managedChamber(req, date), date }));
   });
 
   r.post('/:doctorId/next', staff, async (req, res) => {
-    const doctorId = toId(req.params.doctorId);
-    assertCanManageDoctor(req.user, doctorId);
-    res.json(await queue.callNext(ctx, { doctorId }));
+    const chamber = await managedChamber(req, todayIn(ctx.tz, ctx.now()));
+    res.json(await queue.callNext(ctx, { chamber }));
   });
 
   r.post('/:doctorId/pause', staff, async (req, res) => {
-    const doctorId = toId(req.params.doctorId);
-    assertCanManageDoctor(req.user, doctorId);
     const paused = req.body && req.body.paused;
     if (typeof paused !== 'boolean') throw new HttpError(400, 'INVALID_FIELD', 'paused must be true or false');
-    res.json(await queue.setPaused(ctx, { doctorId, paused }));
+    const chamber = await managedChamber(req, todayIn(ctx.tz, ctx.now()));
+    res.json(await queue.setPaused(ctx, { chamber, paused }));
   });
 
   // "Doctor running late": {minutes: 30, note?}. 0 clears it. Pressing Next also clears it.
   r.post('/:doctorId/delay', staff, async (req, res) => {
-    const doctorId = toId(req.params.doctorId);
-    assertCanManageDoctor(req.user, doctorId);
     const body = req.body || {};
-    res.json(await queue.setDelay(ctx, { doctorId, minutes: Number(body.minutes), note: body.note }));
+    const chamber = await managedChamber(req, todayIn(ctx.tz, ctx.now()));
+    res.json(await queue.setDelay(ctx, { chamber, minutes: Number(body.minutes), note: body.note }));
   });
 
   // Chamber settings: {require_checkin: true/false}.
   r.post('/:doctorId/settings', staff, async (req, res) => {
-    const doctorId = toId(req.params.doctorId);
-    assertCanManageDoctor(req.user, doctorId);
     const value = req.body && req.body.require_checkin;
     if (typeof value !== 'boolean') throw new HttpError(400, 'INVALID_FIELD', 'require_checkin must be true or false');
-    res.json(await queue.setRequireCheckin(ctx, { doctorId, requireCheckin: value }));
+    const chamber = await managedChamber(req, todayIn(ctx.tz, ctx.now()));
+    res.json(await queue.setRequireCheckin(ctx, { chamber, requireCheckin: value }));
   });
 
   return r;

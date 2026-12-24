@@ -1,37 +1,60 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { DAYS, api, formatDate, formatTime, todayDhaka } from '../api'
 import { useAuth } from '../auth.jsx'
 import { usePoll } from '../hooks'
 
 const REASONS = {
   FULL: 'No serial left for this date.',
-  NO_SCHEDULE: 'The doctor does not sit on this day.',
+  NO_SCHEDULE: 'The doctor does not sit in this chamber on this day.',
   DATE_IN_PAST: 'This date has passed.',
   DATE_TOO_FAR: 'This date is too far ahead.',
   ON_LEAVE: 'The doctor is on leave on this date.',
 }
 
+/** The first date from today (within 30 days) on which the chamber sits. */
+function nextSittingDate(chamber) {
+  for (let i = 0; i <= 30; i += 1) {
+    const date = todayDhaka(i)
+    if (chamber.days.includes(new Date(`${date}T00:00:00Z`).getUTCDay())) return date
+  }
+  return todayDhaka()
+}
+
 export default function DoctorDetail() {
   const { id } = useParams()
+  const [params] = useSearchParams()
   const { user } = useAuth()
   const navigate = useNavigate()
-  const [date, setDate] = useState(todayDhaka())
+  const [picked, setPicked] = useState(params.get('chamber') ? Number(params.get('chamber')) : null)
+  const [pickedDate, setPickedDate] = useState(null)
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
 
   const doctor = usePoll(() => api(`/doctors/${id}`), [id])
-  const slots = usePoll(() => api(`/doctors/${id}/slots?date=${date}`), [id, date])
+  const d = doctor.data
+  const chamber = d?.chambers.find((c) => c.id === picked) || d?.chambers[0] || null
+  const date = pickedDate || (chamber ? nextSittingDate(chamber) : todayDhaka())
+  const slots = usePoll(
+    () => (chamber ? api(`/doctors/${id}/slots?date=${date}&chamber_id=${chamber.id}`) : Promise.resolve(null)),
+    [id, date, chamber?.id],
+  )
+
+  function pickChamber(c) {
+    setPicked(c.id)
+    setPickedDate(null)
+    setMessage(null)
+  }
 
   async function book() {
     if (!user) return navigate('/login')
     setBusy(true)
     setMessage(null)
     try {
-      const a = await api('/appointments', { method: 'POST', body: { doctor_id: Number(id), date } })
+      const a = await api('/appointments', { method: 'POST', body: { chamber_id: chamber.id, date } })
       setMessage({
         ok: true,
-        text: `Booked! Your serial number is ${a.serial_no} on ${formatDate(a.date)}`
+        text: `Booked! Serial #${a.serial_no} at ${a.chamber} on ${formatDate(a.date)}`
           + (a.expected_at ? `, expected time about ${formatTime(a.expected_at)}.` : '.')
           + ' Open the live queue on the day to see when to leave home.',
       })
@@ -44,7 +67,6 @@ export default function DoctorDetail() {
   }
 
   if (doctor.error) return <p className="error">{doctor.error.message}</p>
-  const d = doctor.data
   if (!d) return <p className="muted">Loading…</p>
   const s = slots.data
 
@@ -53,25 +75,7 @@ export default function DoctorDetail() {
       <div className="card">
         <h1>{d.name}</h1>
         {d.degree && <div className="degree">{d.degree}</div>}
-        <p className="muted">{d.specialty} · Fee ৳{d.fee}{d.bmdc_no && <> · BMDC reg. {d.bmdc_no}</>}</p>
-        {d.hospital ? (
-          <p>🏥 <Link to={`/hospitals/${d.hospital.id}`}>{d.hospital.name}</Link>{d.hospital.address && <> · 📍 {d.hospital.address}</>}</p>
-        ) : (
-          <p>{d.chamber}</p>
-        )}
-        <h3>Weekly schedule</h3>
-        {d.schedules.length === 0 && <p className="muted">No schedule yet.</p>}
-        <table>
-          <tbody>
-            {d.schedules.map((x) => (
-              <tr key={x.day_of_week}>
-                <td>{DAYS[x.day_of_week]}</td>
-                <td>{x.start_time} – {x.end_time}</td>
-                <td className="muted small">up to {x.max_patients} patients</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <p className="muted">{d.specialty}{d.bmdc_no && <> · BMDC reg. {d.bmdc_no}</>}</p>
         {d.leaves?.length > 0 && (
           <div className="notice danger" style={{ marginTop: '1rem' }}>
             <span className="icon">🏖️</span>
@@ -88,32 +92,62 @@ export default function DoctorDetail() {
         )}
       </div>
 
-      <div className="card">
-        <h2>Book a serial</h2>
-        <div className="row">
-          <label>Date
-            <input type="date" value={date} min={todayDhaka()} max={todayDhaka(30)} onChange={(e) => setDate(e.target.value)} />
-          </label>
-        </div>
-        {s && (
-          <p>
-            {s.available
-              ? <span className="success">{s.remaining} of {s.schedule.max_patients} serials free ({s.schedule.start_time}–{s.schedule.end_time})</span>
-              : <span className="error">{REASONS[s.reason] || s.reason}{s.leave?.reason && ` (${s.leave.reason})`}</span>}
-          </p>
-        )}
-        {s?.available && s.expected_at_if_booked_now && (
-          <p>If you book now, your expected time is <strong>about {formatTime(s.expected_at_if_booked_now)}</strong>.</p>
-        )}
-        {user && user.role !== 'patient' && <p className="muted">Log in with a patient account to book.</p>}
-        <div className="row">
-          <button onClick={book} disabled={busy || !s?.available || (user && user.role !== 'patient')}>
-            {user ? 'Book serial' : 'Log in to book'}
-          </button>
-          <Link to={`/queue/${id}?date=${date}`}><button className="secondary">See live queue</button></Link>
-        </div>
-        {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
+      <h2 className="section-title">চেম্বার<span>Chambers ({d.chambers.length}): pick where you want to go</span></h2>
+      {d.chambers.length === 0 && <p className="muted">This doctor has no chamber yet.</p>}
+      <div className="grid">
+        {d.chambers.map((c) => (
+          <div role="button" tabIndex={0} key={c.id} aria-pressed={chamber?.id === c.id}
+            onClick={() => pickChamber(c)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickChamber(c) } }}
+            className={`card chamber-card${chamber?.id === c.id ? ' selected' : ''}`}>
+            <strong>🏥 {c.name}</strong>
+            <div className="muted small">{[c.room, c.address || c.area].filter(Boolean).join(' · ')}</div>
+            <div className="fee">{c.fee == null ? '' : `৳${c.fee}`}</div>
+            <table className="small">
+              <tbody>
+                {c.schedules.map((x) => (
+                  <tr key={x.day_of_week}>
+                    <td>{DAYS[x.day_of_week]}</td>
+                    <td>{x.start_time} – {x.end_time}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {c.schedules.length === 0 && <p className="muted small">No days set yet.</p>}
+            {c.hospital && <Link to={`/hospitals/${c.hospital.id}`} onClick={(e) => e.stopPropagation()} className="small">Hospital page</Link>}
+          </div>
+        ))}
       </div>
+
+      {chamber && (
+        <div className="card" style={{ marginTop: '1.25rem' }}>
+          <h2>Book a serial at {chamber.name}</h2>
+          <div className="row">
+            <label>Date
+              <input type="date" value={date} min={todayDhaka()} max={todayDhaka(30)}
+                onChange={(e) => { setPickedDate(e.target.value); setMessage(null) }} />
+            </label>
+            <span className="muted small">Sits on {chamber.days.map((x) => DAYS[x].slice(0, 3)).join(', ') || '—'}</span>
+          </div>
+          {s && (
+            <p>
+              {s.available
+                ? <span className="success">{s.remaining} of {s.schedule.max_patients} serials free ({s.schedule.start_time}–{s.schedule.end_time})</span>
+                : <span className="error">{REASONS[s.reason] || s.reason}{s.leave?.reason && ` (${s.leave.reason})`}</span>}
+            </p>
+          )}
+          {s?.available && s.expected_at_if_booked_now && (
+            <p>If you book now, your expected time is <strong>about {formatTime(s.expected_at_if_booked_now)}</strong>.</p>
+          )}
+          {user && user.role !== 'patient' && <p className="muted">Log in with a patient account to book.</p>}
+          <div className="row">
+            <button onClick={book} disabled={busy || !s?.available || (user && user.role !== 'patient')}>
+              {user ? 'Book serial' : 'Log in to book'}
+            </button>
+            <Link to={`/queue/${id}?date=${date}&chamber=${chamber.id}`}><button className="secondary">See live queue</button></Link>
+          </div>
+          {message && <p className={message.ok ? 'success' : 'error'}>{message.text}</p>}
+        </div>
+      )}
     </>
   )
 }

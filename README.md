@@ -35,7 +35,24 @@ doctor-serial-booking/
 
 Feature plan and reasons: [docs/SAAS-FEATURE-PLAN.md](docs/SAAS-FEATURE-PLAN.md). Full design: [docs/SYSTEM-DESIGN.md](docs/SYSTEM-DESIGN.md).
 
-Not built yet: SMS and push notifications, multiple chambers per doctor, doctor self sign-up, full Bangla language. The mobile app does not show F1–F4 yet.
+## Several chambers per doctor (F5, added 24 Dec 2026)
+
+A **chamber** is where and when a doctor sits: a hospital (or a private address), fee, room, weekly
+schedule with a daily limit, its own serial numbers, live queue and check-in code. Real doctors often sit
+in 2–3 places (a hospital in the morning, a diagnostic centre in the evening, a home chamber on Friday).
+
+| Feature | Where |
+|---|---|
+| Doctor page lists every chamber; the patient picks one, then a date (it jumps to the next day that chamber sits) | web `/doctors/{id}` |
+| Doctor adds, edits, schedules and switches off chambers; times may not overlap between chambers | web `/doctor`, admin `/admin` → Chambers |
+| Staff desk and doctor panel pick which chamber's queue to run (today's chamber first) | web `/staff`, `/doctor` |
+| Search by area or hospital finds a doctor by any of their chambers | web + API |
+
+Demo: Dr. Mahmudul Hasan sits at Padma General Hospital (Sat–Wed mornings) and Nobanno Diagnostic
+(Thu–Fri evenings, Room 204), after `npm run seed`.
+
+Not built yet: SMS and push notifications, doctor self sign-up, assistant invites, full Bangla language.
+The mobile app does not show F1–F5 yet, but it still works: without a chamber, the server picks the doctor's chamber for that day.
 
 ## 1. Install once
 
@@ -136,20 +153,26 @@ Errors are `{"error": "CODE", "message": "..."}`.
 | POST | `/appointments/{id}/check-in` | patient (`{code}`), staff, doctor, admin | Arrived at the chamber |
 | POST | `/queue/{doctorId}/delay` | staff, doctor, admin | `{minutes, note?}` running late; 0 clears |
 | POST | `/queue/{doctorId}/settings` | staff, doctor, admin | `{require_checkin: true/false}` |
-| GET | `/doctors?q=&specialty=&area=` | anyone | Search doctors |
-| GET | `/doctors/{id}` | anyone | Doctor with weekly schedule |
-| GET | `/doctors/{id}/slots?date=` | anyone | Free serials on a date |
-| PUT | `/doctors/{id}/schedules` | admin, that doctor | Replace the weekly schedule |
-| POST | `/appointments` | patient | Book a serial `{doctor_id, date}` |
+| GET | `/doctors?q=&specialty=&area=&hospital_id=` | anyone | Search doctors (each with `chambers`) |
+| GET | `/doctors/{id}` | anyone | Doctor with chambers, all schedules and upcoming leave |
+| GET | `/doctors/{id}/slots?date=&chamber_id=` | anyone | Free serials on a date in a chamber |
+| PUT | `/doctors/{id}/schedules?chamber_id=` | admin, that doctor | Older form of `PUT /chambers/{id}/schedules` (first chamber by default) |
+| GET | `/chambers?doctor_id=&all=` | anyone (`all=1`: that doctor, admin) | A doctor's chambers with schedules |
+| GET | `/chambers/{id}` | anyone | One chamber |
+| POST | `/chambers` | doctor (own), admin (`doctor_id`) | Add `{hospital_id?, name?, address?, area?, room?, fee?}` |
+| PUT | `/chambers/{id}` | that doctor, admin | Edit, or `{active: true/false}` |
+| DELETE | `/chambers/{id}` | that doctor, admin | Switch off (refused while patients are booked) |
+| PUT | `/chambers/{id}/schedules` | that doctor, admin | Replace the weekly schedule |
+| POST | `/appointments` | patient | Book a serial `{chamber_id, date}` (or `{doctor_id, date}`) |
 | DELETE | `/appointments/{id}` | patient | Cancel |
 | GET | `/appointments/my` | patient | My bookings |
-| GET | `/queue/{doctorId}?date=` | anyone | Live queue (+ your place and wait if logged in) |
+| GET | `/queue/{doctorId}?date=&chamber_id=` | anyone | Live queue (+ your place and wait if logged in). All `/queue` routes take `chamber_id` |
 | GET | `/queue/{doctorId}/list?date=` | staff, doctor, admin | Full patient list |
 | POST | `/queue/{doctorId}/next` | staff, doctor, admin | Call next patient |
 | POST | `/queue/{doctorId}/pause` | staff, doctor, admin | `{paused: true/false}` |
 | POST | `/appointments/{id}/done` | staff, doctor, admin | Mark done |
 | POST | `/appointments/{id}/no-show` | staff, doctor, admin | Mark no-show |
-| POST | `/walk-in` | staff, admin | Add walk-in `{doctor_id, name, phone?}` |
+| POST | `/walk-in` | staff, doctor, admin | Add walk-in `{doctor_id, chamber_id?, name, phone?}` |
 | GET/POST/PUT/DELETE | `/admin/doctors[/{id}]` | admin | Manage doctors (DELETE deactivates) |
 | GET/POST | `/admin/staff` | admin | Staff accounts |
 | GET | `/reports?from=&to=` | admin | Bookings per day, no-show rate, avg minutes |
@@ -159,6 +182,11 @@ Staff can only manage the doctor they are linked to; doctors only themselves.
 ## Database changes from the plan
 
 The tables follow section 5 of the plan, plus: `users.doctor_id` (which doctor a staff member
-works for), `doctors.area` and `doctors.active`, one schedule row per doctor per weekday,
-`appointments.patient_name / patient_phone / is_walk_in / done_at` (walk-ins without an account),
-and `queue_status.last_called_at`. See `backend/migrations/`.
+works for), `doctors.active`, `appointments.patient_name / patient_phone / is_walk_in / done_at`
+(walk-ins without an account), and `queue_status.last_called_at`. Since F5 a doctor's place, fee and
+schedule live in **`chambers`**: schedules are one row per chamber per weekday, and serial numbers and
+the live queue are per chamber per day. The full, current table list is in
+[docs/SYSTEM-DESIGN.md](docs/SYSTEM-DESIGN.md), section 7. See `backend/migrations/`.
+
+Before a migration that changes existing tables, back up the database (the `backups/` folder is ignored by git):
+`mysqldump -h 127.0.0.1 -P 4306 -u root -p doctor_serial > backups/doctor_serial-YYYYMMDD.sql`

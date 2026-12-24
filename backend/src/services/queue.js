@@ -25,26 +25,27 @@ function forUpdate(ctx, query) {
   return isMysql(ctx.db) ? query.forUpdate() : query;
 }
 
-/** The doctor's most recent measured minutes per patient, so a new day starts from real data. */
-async function latestAvg(trx, doctorId) {
+/** The chamber's most recent measured minutes per patient, so a new day starts from real data. */
+async function latestAvg(trx, chamberId) {
   const row = await trx('queue_status')
-    .where({ doctor_id: doctorId })
+    .where({ chamber_id: chamberId })
     .orderBy('date', 'desc')
     .first('avg_minutes_per_patient');
   return row ? Number(row.avg_minutes_per_patient) : DEFAULT_AVG;
 }
 
-/** Makes sure the queue row for (doctor, date) exists and locks it until the transaction ends. */
-async function lockQueue(ctx, trx, doctorId, date) {
-  const select = () => forUpdate(ctx, trx('queue_status').where({ doctor_id: doctorId, date })).first();
+/** Makes sure the queue row for (chamber, date) exists and locks it until the transaction ends. */
+async function lockQueue(ctx, trx, chamber, date) {
+  const select = () => forUpdate(ctx, trx('queue_status').where({ chamber_id: chamber.id, date })).first();
   const row = await select();
   if (row) return row;
   const insert = trx('queue_status').insert({
-    doctor_id: doctorId,
+    chamber_id: chamber.id,
+    doctor_id: chamber.doctor_id,
     date,
-    avg_minutes_per_patient: await latestAvg(trx, doctorId),
+    avg_minutes_per_patient: await latestAvg(trx, chamber.id),
   });
-  await (isMysql(ctx.db) ? insert.onConflict().ignore() : insert.onConflict(['doctor_id', 'date']).ignore());
+  await (isMysql(ctx.db) ? insert.onConflict().ignore() : insert.onConflict(['chamber_id', 'date']).ignore());
   return select();
 }
 
@@ -77,8 +78,15 @@ async function getDoctor(ctx, doctorId, trx = ctx.db) {
   return doctor;
 }
 
-async function getSchedule(ctx, doctorId, date, trx = ctx.db) {
-  return trx('schedules').where({ doctor_id: doctorId, day_of_week: dayOfWeek(date) }).first();
+async function getSchedule(ctx, chamberId, date, trx = ctx.db) {
+  return trx('schedules').where({ chamber_id: chamberId, day_of_week: dayOfWeek(date) }).first();
+}
+
+/** The chamber again inside a transaction (it may have been switched off meanwhile). */
+async function getChamber(trx, chamberId) {
+  const c = await trx('chambers').where({ id: chamberId }).first();
+  if (!c || !c.active) throw new HttpError(404, 'CHAMBER_NOT_FOUND', 'Chamber not found');
+  return c;
 }
 
 /** The doctor's leave that covers this date, or undefined. */
@@ -90,17 +98,17 @@ async function leaveOn(trx, doctorId, date) {
     .first();
 }
 
-async function countActiveBookings(trx, doctorId, date) {
+async function countActiveBookings(trx, chamberId, date) {
   const row = await trx('appointments')
-    .where({ doctor_id: doctorId, date })
+    .where({ chamber_id: chamberId, date })
     .whereNot('status', 'cancelled')
     .count({ n: '*' })
     .first();
   return Number(row.n);
 }
 
-async function nextSerial(trx, doctorId, date) {
-  const row = await trx('appointments').where({ doctor_id: doctorId, date }).max({ m: 'serial_no' }).first();
+async function nextSerial(trx, chamberId, date) {
+  const row = await trx('appointments').where({ chamber_id: chamberId, date }).max({ m: 'serial_no' }).first();
   return Number(row.m || 0) + 1;
 }
 
@@ -172,14 +180,14 @@ function expectedTime(start, ahead, avg) {
   return start ? addMinutes(start, ahead * avg) : null;
 }
 
-/** The queue's average minutes per patient, or the doctor's last measured one for a day not started. */
-async function avgFor(trx, doctorId, q) {
-  return q ? Number(q.avg_minutes_per_patient) : latestAvg(trx, doctorId);
+/** The queue's average minutes per patient, or the chamber's last measured one for a day not started. */
+async function avgFor(trx, chamberId, q) {
+  return q ? Number(q.avg_minutes_per_patient) : latestAvg(trx, chamberId);
 }
 
 /** The 4-digit code shown at the chamber desk. A patient needs it to check in from their phone. */
-function checkinCode(ctx, doctorId, date) {
-  const hex = crypto.createHmac('sha256', ctx.jwtSecret).update(`checkin:${doctorId}:${date}`).digest('hex');
+function checkinCode(ctx, chamberId, date) {
+  const hex = crypto.createHmac('sha256', ctx.jwtSecret).update(`checkin:chamber:${chamberId}:${date}`).digest('hex');
   return String(parseInt(hex.slice(0, 8), 16) % 10000).padStart(4, '0');
 }
 
@@ -187,10 +195,11 @@ function checkinCode(ctx, doctorId, date) {
 // Booking
 // ---------------------------------------------------------------------------
 
-/** Free serials for a doctor on a date, and the expected time if you book now. */
-async function slots(ctx, doctorId, date) {
+/** Free serials in a chamber on a date, and the expected time if you book now. */
+async function slots(ctx, chamber, date) {
+  const doctorId = chamber.doctor_id;
   await getDoctor(ctx, doctorId);
-  const schedule = await getSchedule(ctx, doctorId, date);
+  const schedule = await getSchedule(ctx, chamber.id, date);
   const today = todayIn(ctx.tz, ctx.now());
   const ahead = daysBetween(today, date);
   const leave = await leaveOn(ctx.db, doctorId, date);
@@ -199,21 +208,23 @@ async function slots(ctx, doctorId, date) {
   else if (ahead > ctx.maxBookingDaysAhead) reason = 'DATE_TOO_FAR';
   else if (leave) reason = 'ON_LEAVE';
   else if (!schedule) reason = 'NO_SCHEDULE';
-  const booked = await countActiveBookings(ctx.db, doctorId, date);
+  const booked = await countActiveBookings(ctx.db, chamber.id, date);
   const max = schedule ? schedule.max_patients : 0;
   if (!reason && booked >= max) reason = 'FULL';
 
   let expectedIfBookedNow = null;
   if (!reason) {
-    const q = await ctx.db('queue_status').where({ doctor_id: doctorId, date }).first();
-    const appts = await ctx.db('appointments').where({ doctor_id: doctorId, date }).whereIn('status', ACTIVE);
+    const q = await ctx.db('queue_status').where({ chamber_id: chamber.id, date }).first();
+    const appts = await ctx.db('appointments').where({ chamber_id: chamber.id, date }).whereIn('status', ACTIVE);
     const ahead2 = appts.filter((a) => !isSkipped(a)).length;
     const { start } = queueStart(ctx, { date, schedule, q });
-    expectedIfBookedNow = toIso(expectedTime(start, ahead2, await avgFor(ctx.db, doctorId, q)));
+    expectedIfBookedNow = toIso(expectedTime(start, ahead2, await avgFor(ctx.db, chamber.id, q)));
   }
 
   return {
     doctor_id: doctorId,
+    chamber_id: chamber.id,
+    chamber_name: chamber.name,
     date,
     available: reason === null,
     reason,
@@ -233,9 +244,11 @@ async function slots(ctx, doctorId, date) {
  * (the UNIQUE key one_serial is the second line of defence).
  * The expected time is saved with the booking (F1), to measure accuracy later.
  */
-async function book(ctx, { patientId, doctorId, date }) {
+async function book(ctx, { patientId, chamber: picked, date }) {
+  const doctorId = picked.doctor_id;
   return transaction(ctx, async (trx) => {
     await getDoctor(ctx, doctorId, trx);
+    const chamber = await getChamber(trx, picked.id);
     const today = todayIn(ctx.tz, ctx.now());
     const ahead = daysBetween(today, date);
     if (ahead < 0) throw new HttpError(400, 'DATE_IN_PAST', 'This date has passed');
@@ -243,28 +256,30 @@ async function book(ctx, { patientId, doctorId, date }) {
       throw new HttpError(400, 'DATE_TOO_FAR', `You can book at most ${ctx.maxBookingDaysAhead} days ahead`);
     }
     if (await leaveOn(trx, doctorId, date)) throw new HttpError(409, 'ON_LEAVE', 'The doctor is on leave on this date');
-    const schedule = await getSchedule(ctx, doctorId, date, trx);
-    if (!schedule) throw new HttpError(400, 'NO_SCHEDULE', 'The doctor does not sit on this day');
+    const schedule = await getSchedule(ctx, chamber.id, date, trx);
+    if (!schedule) throw new HttpError(400, 'NO_SCHEDULE', 'The doctor does not sit in this chamber on this day');
 
-    const q = await lockQueue(ctx, trx, doctorId, date);
+    const q = await lockQueue(ctx, trx, chamber, date);
 
+    // One active serial per patient per doctor per day, whichever chamber.
     const existing = await trx('appointments')
       .where({ patient_id: patientId, doctor_id: doctorId, date })
       .whereNot('status', 'cancelled')
       .first();
     if (existing) throw new HttpError(409, 'ALREADY_BOOKED', 'You already have a serial with this doctor on this date');
 
-    const booked = await countActiveBookings(trx, doctorId, date);
+    const booked = await countActiveBookings(trx, chamber.id, date);
     if (booked >= schedule.max_patients) throw new HttpError(409, 'FULL', 'No serial left');
 
-    const serialNo = await nextSerial(trx, doctorId, date);
-    const appts = await trx('appointments').where({ doctor_id: doctorId, date }).whereIn('status', ACTIVE);
+    const serialNo = await nextSerial(trx, chamber.id, date);
+    const appts = await trx('appointments').where({ chamber_id: chamber.id, date }).whereIn('status', ACTIVE);
     const { start } = queueStart(ctx, { date, schedule, q });
     const expected = expectedTime(start, appts.filter((a) => !isSkipped(a)).length, Number(q.avg_minutes_per_patient));
 
     const [id] = await trx('appointments').insert({
       patient_id: patientId,
       doctor_id: doctorId,
+      chamber_id: chamber.id,
       date,
       serial_no: serialNo,
       status: 'booked',
@@ -277,18 +292,20 @@ async function book(ctx, { patientId, doctorId, date }) {
 }
 
 /** Staff adds a walk-in patient for today. The daily limit does not apply: staff decide at the desk. */
-async function addWalkIn(ctx, { doctorId, name, phone }) {
+async function addWalkIn(ctx, { chamber: picked, name, phone }) {
   const date = todayIn(ctx.tz, ctx.now());
   return transaction(ctx, async (trx) => {
-    await getDoctor(ctx, doctorId, trx);
-    await lockQueue(ctx, trx, doctorId, date);
+    await getDoctor(ctx, picked.doctor_id, trx);
+    const chamber = await getChamber(trx, picked.id);
+    await lockQueue(ctx, trx, chamber, date);
     const user = phone ? await trx('users').where({ phone }).first() : null;
-    const serialNo = await nextSerial(trx, doctorId, date);
+    const serialNo = await nextSerial(trx, chamber.id, date);
     const [id] = await trx('appointments').insert({
       patient_id: user ? user.id : null,
       patient_name: name,
       patient_phone: phone || null,
-      doctor_id: doctorId,
+      doctor_id: chamber.doctor_id,
+      chamber_id: chamber.id,
       date,
       serial_no: serialNo,
       // A walk-in is standing at the desk, so they are already checked in.
@@ -306,13 +323,15 @@ async function getAppointment(ctx, id, trx = ctx.db) {
     .leftJoin('users as p', 'p.id', 'a.patient_id')
     .join('doctors as d', 'd.id', 'a.doctor_id')
     .join('users as du', 'du.id', 'd.user_id')
+    .leftJoin('chambers as c', 'c.id', 'a.chamber_id')
     .select(
       'a.*',
       'p.name as account_name',
       'p.phone as account_phone',
       'du.name as doctor_name',
       'd.specialty',
-      'd.chamber'
+      'c.name as chamber',
+      'c.room as chamber_room'
     )
     .where('a.id', id)
     .first();
@@ -325,7 +344,9 @@ function formatAppointment(row) {
     doctor_id: row.doctor_id,
     doctor_name: row.doctor_name,
     specialty: row.specialty,
+    chamber_id: row.chamber_id,
     chamber: row.chamber,
+    chamber_room: row.chamber_room || null,
     patient_id: row.patient_id,
     patient_name: row.patient_name || row.account_name || null,
     patient_phone: row.patient_phone || row.account_phone || null,
@@ -369,7 +390,7 @@ async function checkIn(ctx, { appointmentId, user, code, assertCanManage }) {
     if (!appt) throw new HttpError(404, 'APPOINTMENT_NOT_FOUND', 'Booking not found');
     if (user.role === 'patient') {
       if (appt.patient_id !== user.id) throw new HttpError(404, 'APPOINTMENT_NOT_FOUND', 'Booking not found');
-      if (String(code || '').trim() !== checkinCode(ctx, appt.doctor_id, appt.date)) {
+      if (String(code || '').trim() !== checkinCode(ctx, appt.chamber_id, appt.date)) {
         throw new HttpError(400, 'WRONG_CODE', 'Wrong check-in code. Ask the staff at the desk for today\'s code.');
       }
     } else {
@@ -383,11 +404,11 @@ async function checkIn(ctx, { appointmentId, user, code, assertCanManage }) {
       throw new HttpError(409, 'INVALID_STATUS', `A booking that is ${appt.status} cannot check in`);
     }
 
-    const q = await lockQueue(ctx, trx, appt.doctor_id, appt.date);
+    const q = await lockQueue(ctx, trx, { id: appt.chamber_id, doctor_id: appt.doctor_id }, appt.date);
     const update = { status: 'waiting', checked_in_at: ctx.now() };
     if (appt.skipped_at) {
       const current = await trx('appointments')
-        .where({ doctor_id: appt.doctor_id, date: appt.date, status: 'in_progress' })
+        .where({ chamber_id: appt.chamber_id, date: appt.date, status: 'in_progress' })
         .first();
       const currentKey = current ? Math.floor(callKey(current)) : q.current_serial;
       update.rejoin_after = currentKey + REJOIN_AFTER;
@@ -401,12 +422,15 @@ async function checkIn(ctx, { appointmentId, user, code, assertCanManage }) {
 // Live queue
 // ---------------------------------------------------------------------------
 
-function formatQueue(q, doctor) {
+function formatQueue(q, chamber) {
   return {
+    chamber_id: chamber.id,
+    chamber_name: chamber.name,
+    chamber_room: chamber.room || null,
     current_serial: q ? q.current_serial : 0,
     is_paused: q ? !!q.is_paused : false,
     avg_minutes_per_patient: q ? Number(q.avg_minutes_per_patient) : DEFAULT_AVG,
-    require_checkin: !!doctor.require_checkin,
+    require_checkin: !!chamber.require_checkin,
   };
 }
 
@@ -418,16 +442,17 @@ function formatDelay(delay) {
  * Live queue: now serving, counts, running-late and leave notices, and (for a logged-in patient)
  * their own place, expected time and "leave home by" time.
  */
-async function queueView(ctx, { doctorId, date, user }) {
-  const doctor = await getDoctor(ctx, doctorId);
-  const q = await ctx.db('queue_status').where({ doctor_id: doctorId, date }).first();
-  const schedule = await getSchedule(ctx, doctorId, date);
+async function queueView(ctx, { chamber, date, user }) {
+  const doctorId = chamber.doctor_id;
+  await getDoctor(ctx, doctorId);
+  const q = await ctx.db('queue_status').where({ chamber_id: chamber.id, date }).first();
+  const schedule = await getSchedule(ctx, chamber.id, date);
   const leave = await leaveOn(ctx.db, doctorId, date);
-  const status = formatQueue(q, doctor);
-  const avg = await avgFor(ctx.db, doctorId, q);
+  const status = formatQueue(q, chamber);
+  const avg = await avgFor(ctx.db, chamber.id, q);
   const appts = await ctx.db('appointments')
     .select('id', 'patient_id', 'serial_no', 'status', 'skipped_at', 'rejoin_after', 'checked_in_at', 'expected_at')
-    .where({ doctor_id: doctorId, date })
+    .where({ chamber_id: chamber.id, date })
     .orderBy('serial_no');
   const { start, delay } = queueStart(ctx, { date, schedule, q });
   const now = ctx.now();
@@ -482,16 +507,20 @@ async function queueView(ctx, { doctorId, date, user }) {
 }
 
 /** Full patient list for staff and doctors, with today's check-in code. */
-async function queueList(ctx, { doctorId, date }) {
-  const doctor = await getDoctor(ctx, doctorId);
-  const q = await ctx.db('queue_status').where({ doctor_id: doctorId, date }).first();
-  const schedule = await getSchedule(ctx, doctorId, date);
+async function queueList(ctx, { chamber: picked, date }) {
+  const doctorId = picked.doctor_id;
+  await getDoctor(ctx, doctorId);
+  const chamber = await ctx.db('chambers').where({ id: picked.id }).first();
+  const q = await ctx.db('queue_status').where({ chamber_id: chamber.id, date }).first();
+  const schedule = await getSchedule(ctx, chamber.id, date);
   const rows = await ctx.db('appointments as a')
     .leftJoin('users as p', 'p.id', 'a.patient_id')
     .join('doctors as d', 'd.id', 'a.doctor_id')
     .join('users as du', 'du.id', 'd.user_id')
-    .select('a.*', 'p.name as account_name', 'p.phone as account_phone', 'du.name as doctor_name', 'd.specialty', 'd.chamber')
-    .where({ 'a.doctor_id': doctorId, 'a.date': date })
+    .leftJoin('chambers as c', 'c.id', 'a.chamber_id')
+    .select('a.*', 'p.name as account_name', 'p.phone as account_phone', 'du.name as doctor_name', 'd.specialty',
+      'c.name as chamber', 'c.room as chamber_room')
+    .where({ 'a.chamber_id': chamber.id, 'a.date': date })
     .orderBy('a.serial_no');
   const { delay } = queueStart(ctx, { date, schedule, q });
   const appointments = rows
@@ -500,9 +529,12 @@ async function queueList(ctx, { doctorId, date }) {
   return {
     doctor_id: doctorId,
     date,
-    ...formatQueue(q, doctor),
+    ...formatQueue(q, chamber),
+    session: schedule
+      ? { start_time: String(schedule.start_time).slice(0, 5), end_time: String(schedule.end_time).slice(0, 5) }
+      : null,
     delay: formatDelay(delay),
-    checkin_code: checkinCode(ctx, doctorId, date),
+    checkin_code: checkinCode(ctx, chamber.id, date),
     appointments,
   };
 }
@@ -514,25 +546,26 @@ async function queueList(ctx, { doctorId, date }) {
  * The real gap since the last call updates the average minutes per patient.
  * Pressing Next also clears a running-late notice: the doctor is here.
  */
-async function callNext(ctx, { doctorId }) {
+async function callNext(ctx, { chamber: picked }) {
   const date = todayIn(ctx.tz, ctx.now());
   const now = ctx.now();
   await transaction(ctx, async (trx) => {
-    const doctor = await getDoctor(ctx, doctorId, trx);
-    const q = await lockQueue(ctx, trx, doctorId, date);
+    await getDoctor(ctx, picked.doctor_id, trx);
+    const chamber = await getChamber(trx, picked.id);
+    const q = await lockQueue(ctx, trx, chamber, date);
     if (q.is_paused) throw new HttpError(409, 'QUEUE_PAUSED', 'Resume the queue first');
 
     await trx('appointments')
-      .where({ doctor_id: doctorId, date, status: 'in_progress' })
+      .where({ chamber_id: chamber.id, date, status: 'in_progress' })
       .update({ status: 'done', done_at: now });
 
-    const open = (await trx('appointments').where({ doctor_id: doctorId, date }).whereIn('status', WAITING))
+    const open = (await trx('appointments').where({ chamber_id: chamber.id, date }).whereIn('status', WAITING))
       .sort((x, y) => callKey(x) - callKey(y));
-    const next = doctor.require_checkin
+    const next = chamber.require_checkin
       ? open.find((a) => a.status === 'waiting')
       : open[0];
 
-    if (next && doctor.require_checkin) {
+    if (next && chamber.require_checkin) {
       const skip = open
         .filter((a) => a.status === 'booked' && !a.skipped_at && callKey(a) < callKey(next))
         .map((a) => a.id);
@@ -550,7 +583,7 @@ async function callNext(ctx, { doctorId }) {
       await trx('appointments').where({ id: next.id }).update({ status: 'in_progress', called_at: now });
     }
     await trx('queue_status')
-      .where({ doctor_id: doctorId, date })
+      .where({ chamber_id: chamber.id, date })
       .update({
         current_serial: next ? next.serial_no : q.current_serial,
         avg_minutes_per_patient: avg,
@@ -560,46 +593,46 @@ async function callNext(ctx, { doctorId }) {
         delay_set_at: null,
       });
   });
-  return queueList(ctx, { doctorId, date });
+  return queueList(ctx, { chamber: picked, date });
 }
 
 /** Pausing (e.g. the doctor stepped out) stops "Next". Resuming does not count the pause as a patient's time. */
-async function setPaused(ctx, { doctorId, paused }) {
+async function setPaused(ctx, { chamber, paused }) {
   const date = todayIn(ctx.tz, ctx.now());
   await transaction(ctx, async (trx) => {
-    await getDoctor(ctx, doctorId, trx);
-    await lockQueue(ctx, trx, doctorId, date);
+    await getDoctor(ctx, chamber.doctor_id, trx);
+    await lockQueue(ctx, trx, chamber, date);
     const update = { is_paused: paused };
     if (!paused) update.last_called_at = null;
-    await trx('queue_status').where({ doctor_id: doctorId, date }).update(update);
+    await trx('queue_status').where({ chamber_id: chamber.id, date }).update(update);
   });
-  return queueList(ctx, { doctorId, date });
+  return queueList(ctx, { chamber, date });
 }
 
 /** "Doctor running late by N minutes" for today (F3). 0 minutes clears it. */
-async function setDelay(ctx, { doctorId, minutes, note }) {
+async function setDelay(ctx, { chamber, minutes, note }) {
   if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_DELAY_MIN) {
     throw new HttpError(400, 'INVALID_FIELD', `minutes must be 0-${MAX_DELAY_MIN}`);
   }
   const text = note ? String(note).trim().slice(0, 200) : null;
   const date = todayIn(ctx.tz, ctx.now());
   await transaction(ctx, async (trx) => {
-    await getDoctor(ctx, doctorId, trx);
-    await lockQueue(ctx, trx, doctorId, date);
-    await trx('queue_status').where({ doctor_id: doctorId, date }).update(
+    await getDoctor(ctx, chamber.doctor_id, trx);
+    await lockQueue(ctx, trx, chamber, date);
+    await trx('queue_status').where({ chamber_id: chamber.id, date }).update(
       minutes > 0
         ? { delay_minutes: minutes, delay_note: text || null, delay_set_at: ctx.now() }
         : { delay_minutes: 0, delay_note: null, delay_set_at: null }
     );
   });
-  return queueList(ctx, { doctorId, date });
+  return queueList(ctx, { chamber, date });
 }
 
-/** Turns check-in (with skip and rejoin) on or off for a doctor's chamber. */
-async function setRequireCheckin(ctx, { doctorId, requireCheckin }) {
-  await getDoctor(ctx, doctorId);
-  await ctx.db('doctors').where({ id: doctorId }).update({ require_checkin: requireCheckin });
-  return queueList(ctx, { doctorId, date: todayIn(ctx.tz, ctx.now()) });
+/** Turns check-in (with skip and rejoin) on or off for a chamber. */
+async function setRequireCheckin(ctx, { chamber, requireCheckin }) {
+  await getDoctor(ctx, chamber.doctor_id);
+  await ctx.db('chambers').where({ id: chamber.id }).update({ require_checkin: requireCheckin });
+  return queueList(ctx, { chamber, date: todayIn(ctx.tz, ctx.now()) });
 }
 
 const MARKABLE = {

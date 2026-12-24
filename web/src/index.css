@@ -142,6 +142,16 @@ tr.faded td { color: var(--muted); }
 .time-box .value { font-size: 1.7rem; font-weight: 700; color: var(--brand-dark); line-height: 1.2; }
 .time-box > div.leave { background: #fff7ed; }
 .time-box > div.leave .value { color: var(--accent-dark); }
+/* Chamber choice on the doctor page */
+.chamber-card {
+  text-align: left; font: inherit; color: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 0.35rem;
+  border: 2px solid transparent; width: 100%;
+}
+.chamber-card:hover { box-shadow: var(--shadow-hover); }
+.chamber-card.selected { border-color: var(--brand); background: var(--brand-50); }
+.chamber-card table td { padding: 0.2rem 0.4rem 0.2rem 0; border: 0; }
+.chamber-card .fee { font-weight: 600; color: var(--brand-dark); }
+
 .code { font-size: 2rem; font-weight: 700; letter-spacing: 0.3em; color: var(--brand-dark); font-family: ui-monospace, monospace; }
 .chip {
   display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0.65rem; border-radius: 999px; white-space: nowrap;

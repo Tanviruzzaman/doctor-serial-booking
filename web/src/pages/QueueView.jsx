@@ -38,8 +38,11 @@ export default function QueueView() {
   const { doctorId } = useParams()
   const [params] = useSearchParams()
   const date = params.get('date') || todayDhaka()
+  const chamber = params.get('chamber')
   const doctor = usePoll(() => api(`/doctors/${doctorId}`), [doctorId])
-  const { data: q, error, reload } = usePoll(() => api(`/queue/${doctorId}?date=${date}`), [doctorId, date], 10000)
+  const { data: q, error, reload } = usePoll(
+    () => api(`/queue/${doctorId}?date=${date}${chamber ? `&chamber_id=${chamber}` : ''}`), [doctorId, date, chamber], 10000,
+  )
   const [code, setCode] = useState('')
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -77,8 +80,8 @@ export default function QueueView() {
           <div>
             <h1>{doctor.data?.name || 'Live queue'}</h1>
             <p className="muted">
-              {formatDate(date)} · {doctor.data?.hospital?.name || doctor.data?.chamber}
-              {q.session && <> · {q.session.start_time}–{q.session.end_time}</>}
+              {formatDate(date)} · 🏥 {q.chamber_name}{q.chamber_room && <> · {q.chamber_room}</>}
+              {q.session ? <> · {q.session.start_time}–{q.session.end_time}</> : <> · does not sit here on this day</>}
             </p>
           </div>
           {q.is_paused && <span className="badge paused">Queue paused</span>}

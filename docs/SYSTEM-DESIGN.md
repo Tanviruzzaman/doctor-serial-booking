@@ -170,15 +170,15 @@ otp_codes (by phone) · audit_log
 **users** ✅: `id`, `name`, `phone` (unique), `password` (bcrypt, *nullable once OTP login exists*), `role` (patient, staff, doctor, admin), `created_at`.
 New: `phone_verified_at`, `lang` (bn/en), `travel_minutes` (default 30, for "leave home by"). `doctor_id` moves to `doctor_staff`.
 
-**doctors** ✅: `id`, `user_id`, `specialty`, `degree`, `bmdc_no`, `active`, (`chamber`, `area`, `fee`, `hospital_id` move to `chambers`).
+**doctors** ✅: `id`, `user_id`, `specialty`, `degree`, `bmdc_no`, `active` (`chamber`, `area`, `fee`, `hospital_id` moved to `chambers` on 24 Dec 2026).
 New: `photo_url`, `experience_years`, `languages`, `about`, `status` (pending, approved, rejected, suspended), `verified_at`, `plan` (free, pro), `plan_until`. `bmdc_no` becomes unique.
 
 **hospitals** ✅: `id`, `name`, `name_bn`, `type`, `area`, `address`, `phone`, `website`, `lat`, `lon`, `source` (osm, manual), `osm_id`, `updated_at`.
 New: `status` (approved, pending), `added_by` (user id).
 
-**chambers** (new, F5): `id`, `doctor_id`, `hospital_id` (nullable for a private chamber), `name`, `room`, `fee`, `require_checkin` (bool, default false), `active`.
+**chambers** ✅ (F5): `id`, `doctor_id`, `hospital_id` (nullable for a private chamber), `name`, `address`, `area`, `room`, `fee`, `require_checkin` (bool, default false), `active`, `created_at`.
 
-**chamber_schedules** (replaces `schedules`): `id`, `chamber_id`, `day_of_week` (0 = Sunday), `start_time`, `end_time`, `max_patients`. Unique (`chamber_id`, `day_of_week`).
+**schedules** ✅ (one per chamber per weekday): `id`, `chamber_id`, `doctor_id`, `day_of_week` (0 = Sunday), `start_time`, `end_time`, `max_patients`. Unique (`chamber_id`, `day_of_week`). A doctor may sit in two chambers on one day, but times may not overlap.
 
 **doctor_staff** (new, F8): `doctor_id`, `user_id`, `invited_at`. Primary key (`doctor_id`, `user_id`).
 
@@ -190,7 +190,7 @@ New: `status` (approved, pending), `added_by` (user id).
 New:
 | Column | Purpose |
 |---|---|
-| `chamber_id` | which chamber (F5). Unique key becomes (`chamber_id`, `date`, `serial_no`) |
+| `chamber_id` ✅ | which chamber (F5). Unique key is (`chamber_id`, `date`, `serial_no`) |
 | `family_member_id` | booked for a family member (F11) |
 | `source` | online, walk_in, phone, follow_up (replaces `is_walk_in`) |
 | `expected_at` | expected time given at booking (F1), kept to measure accuracy (F20) |
@@ -199,7 +199,7 @@ New:
 | `cancel_reason` | patient, doctor_leave, admin |
 
 **queue_status** ✅: `doctor_id`, `date`, `current_serial`, `avg_minutes_per_patient`, `is_paused`, `last_called_at`.
-Changed: key becomes (`chamber_id`, `date`). New: `delay_minutes`, `delay_note`, `started_at` (F3).
+Changed ✅: key is (`chamber_id`, `date`), with `doctor_id` kept. Added: `delay_minutes`, `delay_note`, `delay_set_at` (F3).
 
 **notifications** (new, the outbox, section 12): `id`, `user_id`, `phone`, `appointment_id`, `channel` (sms, push, in_app), `type`, `body`, `status` (pending, sent, failed), `tries`, `dedupe_key` (unique), `created_at`, `sent_at`, `read_at`.
 
@@ -331,7 +331,8 @@ Sign up (phone OTP) → profile (degree, BMDC no., specialty, photo) → status 
 All under `/api`, JSON, token as `Authorization: Bearer <token>`. Errors are `{"error": "CODE", "message": "..."}`.
 
 **Built** ✅ (full list in the [README](../README.md)): register, login, me (and `PUT /me` travel time); doctors search, detail, slots, schedules, leaves;
-appointments book, cancel, my, check-in, done, no-show; walk-in; queue view, list, next, pause, delay, settings; hospitals CRUD; admin doctors, staff, reports; stats.
+appointments book, cancel, my, check-in, done, no-show; walk-in; queue view, list, next, pause, delay, settings; hospitals CRUD; admin doctors, staff, reports; stats;
+chambers list, detail, add, edit, switch off, schedules (F5). Queue, slots, booking and walk-in take `chamber_id`; without it the doctor's chamber for that day is used, so older clients keep working.
 
 **Planned:**
 
@@ -340,9 +341,6 @@ appointments book, cancel, my, check-in, done, no-show; walk-in; queue view, lis
 | POST | `/auth/otp/send`, `/auth/otp/verify` | anyone | F10 |
 | POST | `/doctors/signup` | logged in | F6 |
 | PUT | `/doctors/me` | doctor | F6 profile |
-| GET/POST/PUT/DELETE | `/chambers[/{id}]` | doctor | F5 |
-| PUT | `/chambers/{id}/schedules` | doctor | F5 |
-| GET | `/chambers/{id}/slots?date=` | anyone | F5 (replaces the doctor-level slots) |
 | GET/POST/DELETE | `/staff[/{userId}]` | doctor | F8 invite and remove assistants |
 | GET | `/chambers/{id}/checkin-qr` | staff | F2 QR code (a link with a signed chamber token) |
 | POST | `/appointments/phone` | staff | F25 book a future date for a caller |
@@ -435,22 +433,23 @@ Internet ── HTTPS ──► Nginx (Let's Encrypt certificate)
 
 Rule: a feature is finished only when its tests pass.
 
-## 18. Moving from the current schema
+## 18. Moving from the old schema (done 24 Dec 2026, migration `20261225000000_chambers.js`)
 
 One Knex migration, written so existing demo and trial data are kept:
 1. Create `chambers`. For each doctor, insert one chamber using their current `hospital_id`, `chamber`, `fee`.
-2. Create `chamber_schedules` from `schedules` (`doctor_id` → that doctor's chamber).
+2. Link every `schedules` row to that doctor's chamber (`chamber_id`); unique key (`chamber_id`, `day_of_week`).
 3. Add `appointments.chamber_id` and fill it in. Change the unique key to (`chamber_id`, `date`, `serial_no`). Keep `doctor_id` for reports and search.
 4. Re-key `queue_status` to (`chamber_id`, `date`).
-5. Create `doctor_staff` from `users.doctor_id` for staff accounts.
-6. Old endpoints that take a `doctorId` keep working for a doctor with one chamber, so the Flutter app doesn't break while it's updated.
+5. Remove `hospital_id`, `chamber`, `area`, `fee`, `require_checkin` from `doctors`.
+6. (Later, F8) Create `doctor_staff` from `users.doctor_id` for staff accounts.
+7. Old endpoints that take a `doctorId` keep working: the chamber is picked by the patient's own booking, then the chamber that sits that day, then the first one. The Flutter app works without changes.
 
 ## 19. Build plan
 
 | Step | Features | Main changes | Done when |
 |---|---|---|---|
 | 1 ✅ | F1–F4 save time | `appointments` + `queue_status` columns; queue service; queue page, My bookings, staff desk | tests pass; expected time and late notice show on the web |
-| 2 | F5 chambers | migration (section 18); chamber routes; booking by chamber | a doctor has 2 chambers with separate queues |
+| 2 ✅ | F5 chambers | migration (section 18); chamber routes; booking by chamber | a doctor has 2 chambers with separate queues |
 | 3 | F6, F13, F7, F8 SaaS onboarding | doctor sign-up, verification page, hospital requests, `doctor_staff` | a new doctor goes live without the admin typing anything |
 | 4 | F10, F14 OTP + SMS | `otp_codes`, outbox, worker, SMS adapter | OTP login works; "3 ahead" SMS arrives |
 | 5 | F20 wait-time report | report query on `checked_in_at`, `called_at`, `expected_at` | numbers ready for the trial |

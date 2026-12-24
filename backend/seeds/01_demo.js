@@ -14,13 +14,16 @@ const HOSPITALS = [
 
 const EVENING = { days: [0, 1, 2, 3, 4, 6], start: '17:00', end: '21:00', max: 30 }; // all days except Friday
 const MORNING = { days: [6, 0, 1, 2, 3], start: '10:00', end: '13:00', max: 20 }; // Saturday to Wednesday
+const THU_FRI_EVENING = { days: [4, 5], start: '18:00', end: '21:00', max: 25 };
 
 const DOCTORS = [
   { name: 'Dr. Abdur Rahim', phone: '01711111111', specialty: 'Medicine', degree: 'MBBS, FCPS (Medicine)', hospital: 'padma', fee: 800, bmdc: 'A-10001', s: EVENING },
   { name: 'Dr. Nasrin Akter', phone: '01722222222', specialty: 'Gynaecology', degree: 'MBBS, FCPS (Gynae & Obs)', hospital: 'shapla', fee: 1000, bmdc: 'A-10002', s: EVENING },
   { name: 'Dr. Kamal Hossain', phone: '01733333333', specialty: 'Child Specialist', degree: 'MBBS, DCH, MD (Paediatrics)', hospital: 'meghna', fee: 1200, bmdc: 'A-10003', s: EVENING },
   { name: 'Dr. Farhana Islam', phone: '01744444441', specialty: 'Dermatology', degree: 'MBBS, DDV', hospital: 'nobanno', fee: 700, bmdc: 'A-10004', s: MORNING },
-  { name: 'Dr. Mahmudul Hasan', phone: '01755555551', specialty: 'Cardiology', degree: 'MBBS, MD (Cardiology)', hospital: 'padma', fee: 1500, bmdc: 'A-10005', s: MORNING },
+  // Two chambers (F5): Padma in the morning Sat–Wed, Nobanno on Thursday and Friday evenings.
+  { name: 'Dr. Mahmudul Hasan', phone: '01755555551', specialty: 'Cardiology', degree: 'MBBS, MD (Cardiology)', hospital: 'padma', fee: 1500, bmdc: 'A-10005', s: MORNING,
+    more: [{ hospital: 'nobanno', fee: 1200, room: 'Room 204', s: THU_FRI_EVENING }] },
   { name: 'Dr. Sultana Begum', phone: '01766666661', specialty: 'ENT', degree: 'MBBS, DLO, MS (ENT)', hospital: 'shapla', fee: 800, bmdc: 'A-10006', s: MORNING },
   { name: 'Dr. Tanvir Ahmed', phone: '01777777771', specialty: 'Orthopaedics', degree: 'MBBS, MS (Orthopaedics)', hospital: 'meghna', fee: 1200, bmdc: 'A-10007', s: MORNING },
   { name: 'Dr. Rafiqul Islam', phone: '01788888881', specialty: 'Diabetes & Hormone', degree: 'MBBS, MD (Endocrinology)', hospital: 'rupsha', fee: 1000, bmdc: 'A-10008', s: EVENING },
@@ -34,6 +37,7 @@ exports.seed = async function seed(knex) {
   await knex('queue_status').del();
   await knex('appointments').del();
   await knex('schedules').del();
+  await knex('chambers').del();
   await knex('users').update({ doctor_id: null });
   await knex('doctors').del();
   await knex('hospitals').where({ source: 'manual' }).del();
@@ -59,23 +63,32 @@ exports.seed = async function seed(knex) {
 
   const doctorIds = [];
   for (const d of DOCTORS) {
-    const h = HOSPITALS.find((x) => x.key === d.hospital);
     const userId = await user(d.name, d.phone, 'doctor123', 'doctor');
     const [doctorId] = await knex('doctors').insert({
       user_id: userId,
       specialty: d.specialty,
       degree: d.degree,
       bmdc_no: d.bmdc,
-      hospital_id: hospitalIds[d.hospital],
-      chamber: `${h.name}, ${h.address}`,
-      area: h.area,
-      fee: d.fee,
       active: true,
     });
     doctorIds.push(doctorId);
-    await knex('schedules').insert(d.s.days.map((day) => ({
-      doctor_id: doctorId, day_of_week: day, start_time: d.s.start, end_time: d.s.end, max_patients: d.s.max,
-    })));
+    for (const c of [{ hospital: d.hospital, fee: d.fee, s: d.s }, ...(d.more || [])]) {
+      const h = HOSPITALS.find((x) => x.key === c.hospital);
+      const [chamberId] = await knex('chambers').insert({
+        doctor_id: doctorId,
+        hospital_id: hospitalIds[c.hospital],
+        name: h.name,
+        address: h.address,
+        area: h.area,
+        room: c.room || null,
+        fee: c.fee,
+        active: true,
+        created_at: now,
+      });
+      await knex('schedules').insert(c.s.days.map((day) => ({
+        doctor_id: doctorId, chamber_id: chamberId, day_of_week: day, start_time: c.s.start, end_time: c.s.end, max_patients: c.s.max,
+      })));
+    }
   }
 
   await user('Staff of Dr. Rahim', '01800000001', 'staff123', 'staff', doctorIds[0]);

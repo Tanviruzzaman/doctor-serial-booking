@@ -84,7 +84,7 @@ These four need no paid service. They are built and tested (backend `tests/save-
 
 Most of the later features depend on these.
 
-#### F5. Multiple chambers per doctor ❌ (one chamber per doctor today)
+#### F5. Multiple chambers per doctor ✅ (built 24 Dec 2026)
 - **What:** a doctor adds several chambers. Each one has its own hospital, days, hours, fee, daily limit and room number, plus its own serial list and live queue.
 - **Why:** real doctors in Bangladesh often sit in **2 or 3 places**: a hospital in the morning, a diagnostic centre in the evening, their hometown on Friday. The current design (one doctor, one schedule) can't represent that, so most real doctors couldn't use the system.
 - **Patient benefit:** they see *"Dr. X: Popular on Sat/Mon, Labaid on Fri"* and book the chamber nearest to them.
@@ -216,7 +216,7 @@ their assistants in Bangladesh, free for patients, and measured by the hours it 
 ## 7. Build order
 
 1. ~~**F1–F4** (save time)~~ ✅ done 24 Dec 2026.
-2. **F5** multiple chambers. A database change that F6–F8 build on.
+2. ~~**F5** multiple chambers~~ ✅ done 24 Dec 2026.
 3. **F6 + F13** doctor sign-up and verification, then **F7** and **F8**.
 4. **F10 + F14** OTP and SMS. Both need the same SMS gateway account.
 5. **F20** wait-time report, before the clinic trial in week 13.

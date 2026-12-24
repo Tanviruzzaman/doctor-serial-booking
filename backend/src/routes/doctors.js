@@ -1,20 +1,22 @@
 const express = require('express');
-const { HttpError, TIME_RE, isValidDate, toId } = require('../lib/util');
+const { HttpError, isValidDate, toId } = require('../lib/util');
 const { assertCanManageDoctor } = require('../middleware/auth');
 const queue = require('../services/queue');
+const { chambersByDoctor, resolveChamber, saveSchedules } = require('../services/chambers');
 
 function doctorQuery(db) {
   return db('doctors as d')
     .join('users as u', 'u.id', 'd.user_id')
-    .leftJoin('hospitals as h', 'h.id', 'd.hospital_id')
-    .select(
-      'd.id', 'u.name', 'u.phone', 'd.specialty', 'd.degree', 'd.bmdc_no', 'd.chamber', 'd.area', 'd.fee', 'd.active',
-      'd.hospital_id', 'h.name as hospital_name', 'h.area as hospital_area', 'h.address as hospital_address'
-    );
+    .select('d.id', 'u.name', 'u.phone', 'd.specialty', 'd.degree', 'd.bmdc_no', 'd.active');
 }
 
-/** The doctor's login phone is private: only the admin sees it. */
-function formatDoctor(d, { withPhone = false } = {}) {
+/**
+ * A doctor with their chambers (F5). For older clients the first chamber is also given as
+ * `chamber`, `area`, `fee` and `hospital`, and `days` lists every weekday in any chamber.
+ * The doctor's login phone is private: only the admin sees it.
+ */
+function formatDoctor(d, chambers = [], { withPhone = false } = {}) {
+  const main = chambers[0] || null;
   return {
     id: d.id,
     name: d.name,
@@ -22,47 +24,41 @@ function formatDoctor(d, { withPhone = false } = {}) {
     specialty: d.specialty,
     degree: d.degree,
     bmdc_no: d.bmdc_no,
-    chamber: d.chamber,
-    area: d.area || d.hospital_area || null,
-    fee: d.fee === null ? null : Number(d.fee),
     active: !!d.active,
-    hospital: d.hospital_id
-      ? { id: d.hospital_id, name: d.hospital_name, area: d.hospital_area, address: d.hospital_address }
-      : null,
+    chambers,
+    chamber: main ? [main.name, main.address].filter(Boolean).join(', ') : null,
+    area: main ? main.area : null,
+    fee: main ? main.fee : null,
+    hospital: main ? main.hospital : null,
+    days: [...new Set(chambers.flatMap((c) => c.days))].sort(),
   };
 }
 
-/** Adds `days` (weekdays the doctor sits, 0 = Sunday) to each doctor. */
-async function withDays(db, doctors) {
-  if (!doctors.length) return doctors;
-  const rows = await db('schedules')
-    .select('doctor_id', 'day_of_week')
-    .whereIn('doctor_id', doctors.map((d) => d.id))
-    .orderBy('day_of_week');
-  return doctors.map((d) => ({
-    ...d,
-    days: rows.filter((r) => r.doctor_id === d.id).map((r) => r.day_of_week),
-  }));
-}
-
-function formatSchedule(s) {
-  return {
-    id: s.id,
-    day_of_week: s.day_of_week,
-    start_time: String(s.start_time).slice(0, 5),
-    end_time: String(s.end_time).slice(0, 5),
-    max_patients: s.max_patients,
-  };
+/** Formats doctor rows with their chambers. */
+async function withChambers(db, rows, { withPhone = false, activeOnly = true } = {}) {
+  const map = await chambersByDoctor(db, rows.map((d) => d.id), { activeOnly });
+  return rows.map((d) => formatDoctor(d, map.get(d.id), { withPhone }));
 }
 
 function like(v) {
   return `%${String(v).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
+/** Doctors with an active chamber matching `fn(query)`. */
+function hasChamber(query, fn) {
+  return query.whereExists(function exists() {
+    this.select(1).from('chambers as c')
+      .leftJoin('hospitals as h', 'h.id', 'c.hospital_id')
+      .whereRaw('c.doctor_id = d.id')
+      .andWhere('c.active', true);
+    fn(this);
+  });
+}
+
 module.exports = function doctorRoutes(ctx, { requireAuth }) {
   const r = express.Router();
 
-  // Search: ?q= matches name, specialty or degree; ?specialty=, ?area= and ?hospital_id= filter.
+  // Search: ?q= matches name, specialty or degree; ?specialty=, ?area= and ?hospital_id= filter by any chamber.
   r.get('/', async (req, res) => {
     const { q, specialty, area, hospital_id: hospitalId } = req.query;
     const query = doctorQuery(ctx.db).where('d.active', true).orderBy('u.name');
@@ -73,12 +69,16 @@ module.exports = function doctorRoutes(ctx, { requireAuth }) {
     }
     if (specialty) query.where('d.specialty', 'like', like(specialty));
     if (area) {
-      query.where((w) => w.where('d.area', 'like', like(area))
-        .orWhere('d.chamber', 'like', like(area))
-        .orWhere('h.area', 'like', like(area)));
+      hasChamber(query, (c) => c.where((w) => w.where('c.area', 'like', like(area))
+        .orWhere('c.name', 'like', like(area))
+        .orWhere('c.address', 'like', like(area))
+        .orWhere('h.area', 'like', like(area))));
     }
-    if (hospitalId) query.where('d.hospital_id', toId(hospitalId, 'hospital_id'));
-    res.json(await withDays(ctx.db, (await query).map((d) => formatDoctor(d))));
+    if (hospitalId) {
+      const id = toId(hospitalId, 'hospital_id');
+      hasChamber(query, (c) => c.where('c.hospital_id', id));
+    }
+    res.json(await withChambers(ctx.db, await query));
   });
 
   // Distinct specialties of active doctors, for the search filter.
@@ -87,19 +87,20 @@ module.exports = function doctorRoutes(ctx, { requireAuth }) {
     res.json(rows.map((x) => x.specialty).filter(Boolean));
   });
 
+  // A doctor with chambers, all schedules (each with its chamber) and upcoming leave.
   r.get('/:id', async (req, res) => {
     const id = toId(req.params.id);
     const d = await doctorQuery(ctx.db).where('d.id', id).first();
     if (!d || !d.active) throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'Doctor not found');
-    const schedules = await ctx.db('schedules').where({ doctor_id: id }).orderBy('day_of_week');
-    res.json({
-      ...formatDoctor(d),
-      schedules: schedules.map(formatSchedule),
-      leaves: await queue.listLeaves(ctx, id),
-    });
+    const [doctor] = await withChambers(ctx.db, [d]);
+    const schedules = doctor.chambers
+      .flatMap((c) => c.schedules.map((s) => ({ ...s, chamber_name: c.name })))
+      .sort((a, b) => a.day_of_week - b.day_of_week || a.start_time.localeCompare(b.start_time));
+    res.json({ ...doctor, schedules, leaves: await queue.listLeaves(ctx, id) });
   });
 
-  // Leave or holiday (F4). Anyone can see upcoming leaves; the doctor, their staff or the admin add them.
+  // Leave or holiday (F4), for all of the doctor's chambers. Anyone can see upcoming leaves;
+  // the doctor, their staff or the admin add them.
   r.get('/:id/leaves', async (req, res) => {
     res.json(await queue.listLeaves(ctx, toId(req.params.id)));
   });
@@ -121,40 +122,22 @@ module.exports = function doctorRoutes(ctx, { requireAuth }) {
     res.status(204).end();
   });
 
+  // Free serials on a date: ?date=&chamber_id= (without chamber_id: the doctor's chamber that day).
   r.get('/:id/slots', async (req, res) => {
     const id = toId(req.params.id);
     if (!isValidDate(req.query.date)) throw new HttpError(400, 'INVALID_DATE', 'date must be YYYY-MM-DD');
-    res.json(await queue.slots(ctx, id, req.query.date));
+    const chamber = await resolveChamber(ctx, { doctorId: id, chamberId: req.query.chamber_id, date: req.query.date });
+    res.json(await queue.slots(ctx, chamber, req.query.date));
   });
 
-  // Replaces the doctor's whole weekly schedule. Admin, or the doctor themself.
+  // Older form of PUT /chambers/{id}/schedules: replaces the schedule of the doctor's first
+  // chamber, or of ?chamber_id=. Admin, or the doctor themself.
   r.put('/:id/schedules', requireAuth('admin', 'doctor'), async (req, res) => {
     const id = toId(req.params.id);
     assertCanManageDoctor(req.user, id);
+    const chamber = await resolveChamber(ctx, { doctorId: id, chamberId: req.query.chamber_id });
     const items = Array.isArray(req.body) ? req.body : req.body && req.body.schedules;
-    if (!Array.isArray(items)) throw new HttpError(400, 'INVALID_FIELD', 'Send a list of schedules');
-    const seen = new Set();
-    const rows = items.map((s) => {
-      const day = Number(s.day_of_week);
-      const max = Number(s.max_patients);
-      if (!Number.isInteger(day) || day < 0 || day > 6) throw new HttpError(400, 'INVALID_FIELD', 'day_of_week must be 0-6');
-      if (seen.has(day)) throw new HttpError(400, 'INVALID_FIELD', 'Each day may appear only once');
-      seen.add(day);
-      if (!TIME_RE.test(s.start_time || '') || !TIME_RE.test(s.end_time || '')) {
-        throw new HttpError(400, 'INVALID_FIELD', 'Times must be HH:MM');
-      }
-      if (s.start_time >= s.end_time) throw new HttpError(400, 'INVALID_FIELD', 'Start time must be before end time');
-      if (!Number.isInteger(max) || max < 1 || max > 500) throw new HttpError(400, 'INVALID_FIELD', 'max_patients must be 1-500');
-      return { doctor_id: id, day_of_week: day, start_time: s.start_time, end_time: s.end_time, max_patients: max };
-    });
-    await ctx.db.transaction(async (trx) => {
-      const d = await trx('doctors').where({ id }).first();
-      if (!d) throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'Doctor not found');
-      await trx('schedules').where({ doctor_id: id }).del();
-      if (rows.length) await trx('schedules').insert(rows);
-    });
-    const schedules = await ctx.db('schedules').where({ doctor_id: id }).orderBy('day_of_week');
-    res.json(schedules.map(formatSchedule));
+    res.json(await saveSchedules(ctx.db, chamber.id, items));
   });
 
   return r;
@@ -162,5 +145,5 @@ module.exports = function doctorRoutes(ctx, { requireAuth }) {
 
 module.exports.doctorQuery = doctorQuery;
 module.exports.formatDoctor = formatDoctor;
-module.exports.withDays = withDays;
+module.exports.withChambers = withChambers;
 module.exports.like = like;

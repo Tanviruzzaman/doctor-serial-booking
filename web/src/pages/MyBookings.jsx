@@ -32,7 +32,7 @@ export default function MyBookings() {
               <tr key={a.id} className={a.date < today ? 'faded' : ''}>
                 <td>{formatDate(a.date)}</td>
                 <td>
-                  {a.doctor_name}<div className="muted small">{a.chamber}</div>
+                  {a.doctor_name}<div className="muted small">🏥 {a.chamber}{a.chamber_room && ` · ${a.chamber_room}`}</div>
                   {a.notice && (
                     <div className={`notice small-notice ${a.notice.type === 'leave' ? 'danger' : 'warn'}`}>
                       {a.notice.type === 'leave' ? '🏖️' : '⏰'} {a.notice.text}
@@ -48,7 +48,7 @@ export default function MyBookings() {
                 <td><span className={`badge ${a.skipped ? 'skipped' : a.status}`}>{statusLabel(a)}</span></td>
                 <td className="row">
                   {a.date >= today && a.status !== 'cancelled' && (
-                    <Link to={`/queue/${a.doctor_id}?date=${a.date}`}><button className="secondary">Live queue</button></Link>
+                    <Link to={`/queue/${a.doctor_id}?date=${a.date}&chamber=${a.chamber_id}`}><button className="secondary">Live queue</button></Link>
                   )}
                   {a.date >= today && (a.status === 'booked' || a.status === 'waiting') && (
                     <button className="danger" onClick={() => cancel(a)}>Cancel</button>

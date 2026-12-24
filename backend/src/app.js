@@ -18,6 +18,7 @@ function createApp(ctx) {
 
   app.use('/api', require('./routes/auth')(ctx, auth));
   app.use('/api/doctors', require('./routes/doctors')(ctx, auth));
+  app.use('/api/chambers', require('./routes/chambers')(ctx, auth));
   app.use('/api/hospitals', require('./routes/hospitals')(ctx, auth));
   app.get('/api/stats', async (_req, res) => {
     const [d, h, b] = await Promise.all([

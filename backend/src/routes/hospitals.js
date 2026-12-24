@@ -1,6 +1,6 @@
 const express = require('express');
 const { HttpError, requireFields, toId, toIso } = require('../lib/util');
-const { doctorQuery, formatDoctor, withDays, like } = require('./doctors');
+const { doctorQuery, withChambers, like } = require('./doctors');
 
 const TYPES = ['hospital', 'clinic', 'diagnostic', 'doctors'];
 
@@ -29,7 +29,9 @@ function formatHospital(h) {
 function hospitalQuery(db) {
   return db('hospitals as h').select(
     'h.*',
-    db.raw('(SELECT COUNT(*) FROM doctors d WHERE d.hospital_id = h.id AND d.active = ?) AS doctors_count', [true])
+    // Doctors with an active chamber here (a doctor with two chambers here counts once).
+    db.raw(`(SELECT COUNT(DISTINCT c.doctor_id) FROM chambers c JOIN doctors d ON d.id = c.doctor_id
+      WHERE c.hospital_id = h.id AND c.active = ? AND d.active = ?) AS doctors_count`, [true, true])
   );
 }
 
@@ -62,7 +64,8 @@ module.exports = function hospitalRoutes(ctx, { requireAuth }) {
     if (type) query.where('h.type', type);
     if (bookable === '1' || bookable === 'true') {
       query.whereExists(function exists() {
-        this.select(1).from('doctors as d2').whereRaw('d2.hospital_id = h.id').andWhere('d2.active', true);
+        this.select(1).from('chambers as c2').join('doctors as d2', 'd2.id', 'c2.doctor_id')
+          .whereRaw('c2.hospital_id = h.id').andWhere('c2.active', true).andWhere('d2.active', true);
       });
     }
     return query;
@@ -90,8 +93,27 @@ module.exports = function hospitalRoutes(ctx, { requireAuth }) {
     const id = toId(req.params.id);
     const h = await hospitalQuery(ctx.db).where('h.id', id).first();
     if (!h) throw new HttpError(404, 'HOSPITAL_NOT_FOUND', 'Hospital not found');
-    const doctors = await doctorQuery(ctx.db).where({ 'd.hospital_id': id, 'd.active': true }).orderBy('u.name');
-    res.json({ ...formatHospital(h), doctors: await withDays(ctx.db, doctors.map((d) => formatDoctor(d))) });
+    const rows = await doctorQuery(ctx.db)
+      .where('d.active', true)
+      .whereExists(function exists() {
+        this.select(1).from('chambers as c').whereRaw('c.doctor_id = d.id').andWhere({ 'c.hospital_id': id, 'c.active': true });
+      })
+      .orderBy('u.name');
+    // Each doctor lists the chamber at this hospital first.
+    const doctors = (await withChambers(ctx.db, rows)).map((d) => {
+      const here = d.chambers.filter((c) => c.hospital && c.hospital.id === id);
+      const others = d.chambers.filter((c) => !(c.hospital && c.hospital.id === id));
+      const main = here[0];
+      return {
+        ...d,
+        chambers: [...here, ...others],
+        chamber: [main.name, main.address].filter(Boolean).join(', '),
+        area: main.area,
+        fee: main.fee,
+        hospital: main.hospital,
+      };
+    });
+    res.json({ ...formatHospital(h), doctors });
   });
 
   const admin = requireAuth('admin');
@@ -112,8 +134,8 @@ module.exports = function hospitalRoutes(ctx, { requireAuth }) {
 
   r.delete('/:id', admin, async (req, res) => {
     const id = toId(req.params.id);
-    if (await ctx.db('doctors').where({ hospital_id: id }).first()) {
-      throw new HttpError(409, 'HOSPITAL_HAS_DOCTORS', 'Move its doctors to another hospital first');
+    if (await ctx.db('chambers').where({ hospital_id: id }).first()) {
+      throw new HttpError(409, 'HOSPITAL_HAS_DOCTORS', 'Doctors have chambers here: move them to another hospital first');
     }
     const n = await ctx.db('hospitals').where({ id }).del();
     if (!n) throw new HttpError(404, 'HOSPITAL_NOT_FOUND', 'Hospital not found');

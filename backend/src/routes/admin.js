@@ -1,7 +1,8 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { HttpError, PHONE_RE, isValidDate, requireFields, toId } = require('../lib/util');
-const { doctorQuery, formatDoctor } = require('./doctors');
+const { doctorQuery, withChambers } = require('./doctors');
+const { chamberFields } = require('../services/chambers');
 const { publicUser } = require('./auth');
 
 function checkNewUser(body) {
@@ -10,26 +11,23 @@ function checkNewUser(body) {
   if (String(body.password).length < 6) throw new HttpError(400, 'WEAK_PASSWORD', 'Password must be at least 6 characters');
 }
 
-async function doctorFields(db, body) {
+/** Who the doctor is. Where they sit (hospital, fee, area) belongs to a chamber. */
+function doctorFields(body) {
   const out = {};
-  for (const f of ['specialty', 'degree', 'bmdc_no', 'chamber', 'area']) {
+  for (const f of ['specialty', 'degree', 'bmdc_no']) {
     if (body[f] !== undefined) out[f] = body[f] === null || body[f] === '' ? null : String(body[f]).trim();
   }
-  if (body.fee !== undefined) {
-    const fee = Number(body.fee);
-    if (!Number.isFinite(fee) || fee < 0) throw new HttpError(400, 'INVALID_FIELD', 'fee is not valid');
-    out.fee = fee;
-  }
-  if (body.hospital_id !== undefined) {
-    if (body.hospital_id === null || body.hospital_id === '') {
-      out.hospital_id = null;
-    } else {
-      out.hospital_id = toId(body.hospital_id, 'hospital_id');
-      if (!(await db('hospitals').where({ id: out.hospital_id }).first())) {
-        throw new HttpError(404, 'HOSPITAL_NOT_FOUND', 'Hospital not found');
-      }
-    }
-  }
+  return out;
+}
+
+/**
+ * The admin form still has one chamber per doctor (chamber = its name, area, fee, hospital_id).
+ * Those fields edit the doctor's first chamber; more chambers are managed under /chambers.
+ */
+function firstChamberBody(body) {
+  const out = {};
+  if (body.chamber !== undefined) out.name = body.chamber;
+  for (const f of ['area', 'fee', 'hospital_id', 'address', 'room']) if (body[f] !== undefined) out[f] = body[f];
   return out;
 }
 
@@ -38,7 +36,8 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
   r.use(requireAuth('admin'));
 
   async function adminDoctor(id) {
-    return formatDoctor(await doctorQuery(ctx.db).where('d.id', id).first(), { withPhone: true });
+    const [d] = await withChambers(ctx.db, [await doctorQuery(ctx.db).where('d.id', id).first()], { withPhone: true });
+    return d;
   }
 
   async function phoneFree(trx, phone) {
@@ -48,13 +47,23 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
   }
 
   r.get('/doctors', async (_req, res) => {
-    res.json((await doctorQuery(ctx.db).orderBy('u.name')).map((d) => formatDoctor(d, { withPhone: true })));
+    res.json(await withChambers(ctx.db, await doctorQuery(ctx.db).orderBy('u.name'), { withPhone: true }));
   });
 
-  // Creates the doctor's login account and their profile together.
+  // Creates the doctor's login account, their profile and a first chamber together.
   r.post('/doctors', async (req, res) => {
     const body = req.body || {};
     checkNewUser(body);
+    const first = firstChamberBody(body);
+    const chamber = await chamberFields(ctx.db, {
+      ...first,
+      name: first.name || undefined,
+    }, { partial: true });
+    if (!chamber.name) {
+      const h = chamber.hospital_id ? await ctx.db('hospitals').where({ id: chamber.hospital_id }).first() : null;
+      chamber.name = h ? h.name : 'Chamber';
+      if (h && chamber.area === undefined) chamber.area = h.area;
+    }
     const id = await ctx.db.transaction(async (trx) => {
       const phone = String(body.phone).trim();
       await phoneFree(trx, phone);
@@ -65,7 +74,8 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
         role: 'doctor',
         created_at: ctx.now(),
       });
-      const [doctorId] = await trx('doctors').insert({ user_id: userId, active: true, ...(await doctorFields(trx, body)) });
+      const [doctorId] = await trx('doctors').insert({ user_id: userId, active: true, ...doctorFields(body) });
+      await trx('chambers').insert({ ...chamber, doctor_id: doctorId, active: true, created_at: ctx.now() });
       return doctorId;
     });
     res.status(201).json(await adminDoctor(id));
@@ -76,9 +86,15 @@ module.exports = function adminRoutes(ctx, { requireAuth }) {
     const body = req.body || {};
     const doctor = await ctx.db('doctors').where({ id }).first();
     if (!doctor) throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'Doctor not found');
-    const fields = await doctorFields(ctx.db, body);
+    const fields = doctorFields(body);
+    const chamber = await chamberFields(ctx.db, firstChamberBody(body), { partial: true });
     if (body.active !== undefined) fields.active = !!body.active;
     if (Object.keys(fields).length) await ctx.db('doctors').where({ id }).update(fields);
+    if (Object.keys(chamber).length) {
+      const first = await ctx.db('chambers').where({ doctor_id: id, active: true }).orderBy('id').first();
+      if (first) await ctx.db('chambers').where({ id: first.id }).update(chamber);
+      else await ctx.db('chambers').insert({ name: 'Chamber', ...chamber, doctor_id: id, active: true, created_at: ctx.now() });
+    }
     if (body.name) await ctx.db('users').where({ id: doctor.user_id }).update({ name: String(body.name).trim() });
     res.json(await adminDoctor(id));
   });

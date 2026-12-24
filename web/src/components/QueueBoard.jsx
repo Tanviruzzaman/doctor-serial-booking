@@ -5,13 +5,16 @@ import { usePoll } from '../hooks'
 const LATE_CHOICES = [15, 30, 60]
 
 /**
- * Today's patient list for one doctor, in call order. With `controls`, shows the staff buttons:
+ * Today's patient list for one chamber, in call order. A doctor with several chambers gets a
+ * chamber picker; it starts on the chamber that sits today. With `controls`, shows the staff buttons:
  * Next patient, Pause/Resume, Running late, check-in setting, Check in, Done, No-show and Add walk-in.
  */
 export default function QueueBoard({ doctorId, controls = false }) {
   const date = todayDhaka()
+  const [picked, setPicked] = useState(null)
+  const chambers = usePoll(() => api(`/chambers?doctor_id=${doctorId}`), [doctorId])
   const { data: q, error, reload, setData } = usePoll(
-    () => api(`/queue/${doctorId}/list?date=${date}`), [doctorId, date], 10000,
+    () => api(`/queue/${doctorId}/list?date=${date}${picked ? `&chamber_id=${picked}` : ''}`), [doctorId, date, picked], 10000,
   )
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
@@ -33,27 +36,40 @@ export default function QueueBoard({ doctorId, controls = false }) {
     }
   }
 
-  const next = () => run(() => api(`/queue/${doctorId}/next`, { method: 'POST' }))
-  const pause = (paused) => run(() => api(`/queue/${doctorId}/pause`, { method: 'POST', body: { paused } }))
+  // Every action goes to the chamber on screen.
+  const cq = q ? `?chamber_id=${q.chamber_id}` : ''
+  const next = () => run(() => api(`/queue/${doctorId}/next${cq}`, { method: 'POST' }))
+  const pause = (paused) => run(() => api(`/queue/${doctorId}/pause${cq}`, { method: 'POST', body: { paused } }))
   const mark = (id, what) => run(() => api(`/appointments/${id}/${what}`, { method: 'POST' }))
   const late = (minutes) => run(
-    () => api(`/queue/${doctorId}/delay`, { method: 'POST', body: { minutes, note: lateNote.trim() || undefined } }),
+    () => api(`/queue/${doctorId}/delay${cq}`, { method: 'POST', body: { minutes, note: lateNote.trim() || undefined } }),
     minutes ? `Patients now see "Doctor running about ${minutes} minutes late".` : 'Running-late notice removed.',
   )
-  const setCheckin = (on) => run(() => api(`/queue/${doctorId}/settings`, { method: 'POST', body: { require_checkin: on } }))
+  const setCheckin = (on) => run(() => api(`/queue/${doctorId}/settings${cq}`, { method: 'POST', body: { require_checkin: on } }))
   const addWalkIn = (e) => {
     e.preventDefault()
     run(async () => {
       const a = await api('/walk-in', {
         method: 'POST',
-        body: { doctor_id: doctorId, name: walkIn.name.trim(), phone: walkIn.phone.trim() || undefined },
+        body: { doctor_id: doctorId, chamber_id: q.chamber_id, name: walkIn.name.trim(), phone: walkIn.phone.trim() || undefined },
       })
       setWalkIn({ name: '', phone: '' })
       return a
     }, (a) => `Walk-in added with serial #${a.serial_no}.`)
   }
 
-  if (error) return <p className="error">{error.message}</p>
+  const chamberList = chambers.data || []
+  const picker = chamberList.length > 1 && (
+    <label className="row small">Chamber
+      <select value={picked ?? q?.chamber_id ?? ''} onChange={(e) => { setMsg(null); setPicked(Number(e.target.value)) }}>
+        {chamberList.map((c) => (
+          <option key={c.id} value={c.id}>{c.name}{c.schedules.some((s) => s.day_of_week === new Date(`${date}T00:00:00Z`).getUTCDay()) ? ' (today)' : ''}</option>
+        ))}
+      </select>
+    </label>
+  )
+
+  if (error) return <>{picker}<p className="error">{error.message}</p></>
   if (!q) return <p className="muted">Loading…</p>
 
   const list = q.appointments
@@ -68,7 +84,14 @@ export default function QueueBoard({ doctorId, controls = false }) {
     <>
       <div className="card">
         <div className="row spread">
-          <h2>Today · {formatDate(date)}</h2>
+          <div>
+            <h2>Today · {formatDate(date)}</h2>
+            <p className="muted small">
+              🏥 {q.chamber_name}{q.chamber_room && ` · ${q.chamber_room}`}
+              {q.session ? ` · ${q.session.start_time}–${q.session.end_time}` : ' · does not sit here today'}
+            </p>
+            {picker}
+          </div>
           <div className="row">
             {q.delay && <span className="badge paused">Running {q.delay.minutes} min late</span>}
             {q.is_paused && <span className="badge paused">Paused</span>}

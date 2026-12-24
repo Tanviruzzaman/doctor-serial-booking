@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { api, todayDhaka } from '../api'
 import { usePoll } from '../hooks'
-import ScheduleEditor from '../components/ScheduleEditor.jsx'
+import ChamberManager from '../components/ChamberManager.jsx'
+import HospitalPicker from '../components/HospitalPicker.jsx'
 
 export default function AdminPanel() {
   return (
@@ -25,24 +26,7 @@ export default function AdminPanel() {
 }
 
 const EMPTY_DOCTOR = {
-  name: '', phone: '', password: '', specialty: '', degree: '', bmdc_no: '', hospital_id: '', chamber: '', area: '', fee: '',
-}
-
-/** Search the hospital list (it can hold hundreds imported from OpenStreetMap) and pick one. */
-function HospitalPicker({ value, onChange, current }) {
-  const [q, setQ] = useState('')
-  const { data } = usePoll(() => api(`/hospitals?limit=50&q=${encodeURIComponent(q)}`), [q])
-  const items = data?.items || []
-  const options = current && !items.some((h) => h.id === current.id) ? [current, ...items] : items
-  return (
-    <label>Hospital / chamber
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type to search hospitals…" />
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">— No hospital —</option>
-        {options.map((h) => <option key={h.id} value={h.id}>{h.name}{h.area ? ` (${h.area})` : ''}</option>)}
-      </select>
-    </label>
-  )
+  name: '', phone: '', password: '', specialty: '', degree: '', bmdc_no: '', hospital_id: '', room: '', area: '', fee: '',
 }
 
 function DoctorsAdmin() {
@@ -57,7 +41,7 @@ function DoctorsAdmin() {
     e.preventDefault()
     setMsg(null)
     try {
-      const body = { ...form, fee: form.fee === '' ? undefined : Number(form.fee) }
+      const body = { ...form, fee: form.fee === '' ? undefined : Number(form.fee), hospital_id: form.hospital_id || null }
       if (editing) {
         delete body.phone
         delete body.password
@@ -84,7 +68,7 @@ function DoctorsAdmin() {
       degree: d.degree || '',
       bmdc_no: d.bmdc_no || '',
       hospital_id: d.hospital ? String(d.hospital.id) : '',
-      chamber: d.chamber || '',
+      room: d.chambers?.[0]?.room || '',
       area: d.area || '',
       fee: d.fee ?? '',
     })
@@ -109,8 +93,9 @@ function DoctorsAdmin() {
           <label>Specialty<input value={form.specialty} onChange={set('specialty')} placeholder="Medicine" /></label>
           <label>Degree<input value={form.degree} onChange={set('degree')} placeholder="MBBS, FCPS (Medicine)" /></label>
           <label>BMDC registration no.<input value={form.bmdc_no} onChange={set('bmdc_no')} placeholder="Check it on bmdc.org.bd" /></label>
-          <HospitalPicker value={form.hospital_id} onChange={(v) => setForm({ ...form, hospital_id: v })} current={editing?.hospital} />
-          <label>Chamber note (room, floor)<input value={form.chamber} onChange={set('chamber')} /></label>
+          <p className="muted small">First chamber below. More chambers: use <strong>Chambers</strong> in the list, or the doctor adds them in their own panel.</p>
+          <HospitalPicker label="Hospital of the first chamber" value={form.hospital_id} onChange={(v) => setForm({ ...form, hospital_id: v })} current={editing?.hospital} />
+          <label>Room (number, floor)<input value={form.room} onChange={set('room')} /></label>
           <label>Area<input value={form.area} onChange={set('area')} /></label>
           <label>Fee (৳)<input type="number" min={0} value={form.fee} onChange={set('fee')} /></label>
           <div className="row">
@@ -125,17 +110,20 @@ function DoctorsAdmin() {
       <div className="card">
         <h2>Doctors</h2>
         <table>
-          <thead><tr><th>Name</th><th>Specialty</th><th>Hospital</th><th>Fee</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th>Specialty</th><th>Chambers</th><th>Fee</th><th /></tr></thead>
           <tbody>
             {data?.map((d) => (
               <tr key={d.id} className={d.active ? '' : 'faded'}>
                 <td>{d.name}{!d.active && ' (removed)'}<div className="muted small">{d.degree || '—'} · {d.phone}</div></td>
                 <td>{d.specialty}</td>
-                <td>{d.hospital?.name || '—'}<div className="muted small">{d.area}</div></td>
+                <td>
+                  {d.chambers.length === 0 && '—'}
+                  {d.chambers.map((c) => <div key={c.id}>{c.name}<span className="muted small"> · {c.area || '—'}</span></div>)}
+                </td>
                 <td>৳{d.fee}</td>
                 <td className="row">
                   <button className="secondary" onClick={() => edit(d)}>Edit</button>
-                  <button className="secondary" onClick={() => setScheduleFor(d)}>Schedule</button>
+                  <button className="secondary" onClick={() => setScheduleFor(d)}>Chambers</button>
                   {d.active
                     ? <button className="danger" onClick={() => setActive(d, false)}>Remove</button>
                     : <button onClick={() => setActive(d, true)}>Restore</button>}
@@ -148,8 +136,8 @@ function DoctorsAdmin() {
 
       {scheduleFor && (
         <>
-          <h2>Schedule of {scheduleFor.name}</h2>
-          <ScheduleEditor key={scheduleFor.id} doctorId={scheduleFor.id} />
+          <h2>Chambers of {scheduleFor.name}</h2>
+          <ChamberManager key={scheduleFor.id} doctorId={scheduleFor.id} asAdmin />
         </>
       )}
     </>
