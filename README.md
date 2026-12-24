@@ -85,7 +85,17 @@ npm run import:osm -- bangladesh --from feni # carry on after an interrupted run
 Places with no name, or only a generic one like "Clinic" or "Community clinic", are skipped. Running it again updates the same places and never deletes. It prints the districts that failed, so you can run them again.
 Demo after `npm run seed`: Dr. Shirin Akhter asked for "Green Leaf Clinic", which waits in the admin's queue.
 
-Not built yet: SMS and push notifications, profile photo, assistant invites, full Bangla language.
+## Doctors add their own assistants (F8, added 24 Dec 2026)
+
+| Feature | Where |
+|---|---|
+| Doctor invites an assistant by name and phone and gets a 6-digit code (valid 7 days) to give them in person | web `/doctor` → My assistants |
+| Assistant joins with phone + code (new login, or their existing patient account's password) and runs the queue desk | web `/join-staff` (linked from Log in) |
+| Doctor makes a new code, cancels an invite, or removes an assistant (their login becomes a patient account) | web `/doctor` → My assistants |
+
+Only a hash of the code is stored; 5 wrong tries close the invite; at most 5 assistants and open invites per doctor.
+
+Not built yet: SMS and push notifications, profile photo, full Bangla language.
 The mobile app does not show F1–F5 yet, but it still works: without a chamber, the server picks the doctor's chamber for that day.
 
 ## 1. Install once
@@ -214,6 +224,11 @@ Errors are `{"error": "CODE", "message": "..."}`.
 | POST | `/walk-in` | staff, doctor, admin | Add walk-in `{doctor_id, chamber_id?, name, phone?}` |
 | GET/POST/PUT/DELETE | `/admin/doctors[/{id}]` | admin | Manage doctors (DELETE deactivates) |
 | GET/POST | `/admin/staff` | admin | Staff accounts |
+| GET | `/staff` | doctor | My assistants and open invites |
+| POST | `/staff/invites` | doctor (approved) | `{name, phone}` → `{invite, code}`; the code is shown only once |
+| POST · DELETE | `/staff/invites/{id}/code` · `/staff/invites/{id}` | doctor | New code · cancel the invite |
+| DELETE | `/staff/{userId}` | doctor | Remove my assistant |
+| POST | `/staff/join` | anyone | `{phone, code, password, name?}` → login token as the doctor's assistant |
 | GET | `/reports?from=&to=` | admin | Bookings per day, no-show rate, avg minutes |
 | GET | `/hospitals?q=&district=&division=&type=&bookable=1&mine=1` | anyone | Listed hospitals (`mine=1`: also the ones you asked for) |
 | GET | `/hospitals/meta/districts` | anyone | 8 divisions and 64 districts, with hospital counts |

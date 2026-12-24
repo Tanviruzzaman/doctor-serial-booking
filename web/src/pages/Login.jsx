@@ -37,6 +37,7 @@ export default function Login() {
         {error && <p className="error">{error}</p>}
         <button disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
         <p className="small">New patient? <Link to="/register">Create an account</Link></p>
+        <p className="small">Assistant with an invite code from your doctor? <Link to="/join-staff">Join here</Link></p>
       </form>
     </div>
   )

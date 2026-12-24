@@ -6,6 +6,7 @@ import { usePoll } from '../hooks'
 import QueueBoard from '../components/QueueBoard.jsx'
 import ChamberManager from '../components/ChamberManager.jsx'
 import LeaveEditor from '../components/LeaveEditor.jsx'
+import StaffManager from '../components/StaffManager.jsx'
 import DoctorProfileFields, { profileBody } from '../components/DoctorProfileFields.jsx'
 
 function toForm(d) {
@@ -134,6 +135,7 @@ export default function DoctorPanel() {
       <ChamberManager doctorId={user.doctor_id} />
       <HospitalRequests />
       {approved && <LeaveEditor doctorId={user.doctor_id} />}
+      {approved && <StaffManager />}
       <ProfileEditor key={`${me.status}-${me.bmdc_no}`} me={me} onSaved={saved} />
     </>
   )

@@ -181,7 +181,8 @@ Added 24 Dec 2026 (F7): `division`, `status` (pending, approved, rejected; only 
 
 **schedules** ✅ (one per chamber per weekday): `id`, `chamber_id`, `doctor_id`, `day_of_week` (0 = Sunday), `start_time`, `end_time`, `max_patients`. Unique (`chamber_id`, `day_of_week`). A doctor may sit in two chambers on one day, but times may not overlap.
 
-**doctor_staff** (new, F8): `doctor_id`, `user_id`, `invited_at`. Primary key (`doctor_id`, `user_id`).
+**staff_invites** ✅ (24 Dec 2026, F8): `id`, `doctor_id`, `name`, `phone`, `code_hash` (SHA-256 of id + 6-digit code), `tries`, `status` (pending, accepted, cancelled), `created_at`, `expires_at` (7 days), `accepted_at`, `user_id`. The assistant link itself stays `users.doctor_id` (one doctor per assistant).
+**doctor_staff** (later, only if one assistant must work for several doctors): `doctor_id`, `user_id`, `invited_at`. Primary key (`doctor_id`, `user_id`).
 
 **doctor_leaves** (new, F4): `id`, `doctor_id`, `chamber_id` (null = all chambers), `from_date`, `to_date`, `reason`, `created_at`.
 
@@ -335,14 +336,13 @@ All under `/api`, JSON, token as `Authorization: Bearer <token>`. Errors are `{"
 
 **Built** ✅ (full list in the [README](../README.md)): register, login, me (and `PUT /me` travel time); doctors search, detail, slots, schedules, leaves;
 appointments book, cancel, my, check-in, done, no-show; walk-in; queue view, list, next, pause, delay, settings; hospitals CRUD; admin doctors, staff, reports; stats;
-chambers list, detail, add, edit, switch off, schedules (F5); doctor sign-up and own profile (`POST /doctors/signup`, `GET/PUT /doctors/me`) and the verification queue (`GET /admin/verifications`, `POST /admin/doctors/{id}/approve`, `POST /admin/doctors/{id}/reject {reason}`) (F6, F13); hospital requests (`POST /hospitals` by a doctor, `GET /hospitals/mine/requests`, `GET /admin/hospital-requests`, `POST /admin/hospitals/{id}/approve|reject|merge`) and `GET /hospitals/meta/districts` (F7). Queue, slots, booking and walk-in take `chamber_id`; without it the doctor's chamber for that day is used, so older clients keep working.
+chambers list, detail, add, edit, switch off, schedules (F5); doctor sign-up and own profile (`POST /doctors/signup`, `GET/PUT /doctors/me`) and the verification queue (`GET /admin/verifications`, `POST /admin/doctors/{id}/approve`, `POST /admin/doctors/{id}/reject {reason}`) (F6, F13); hospital requests (`POST /hospitals` by a doctor, `GET /hospitals/mine/requests`, `GET /admin/hospital-requests`, `POST /admin/hospitals/{id}/approve|reject|merge`) and `GET /hospitals/meta/districts` (F7); assistants (`GET /staff`, `POST /staff/invites`, `POST /staff/invites/{id}/code`, `DELETE /staff/invites/{id}`, `DELETE /staff/{userId}`, `POST /staff/join`) (F8). Queue, slots, booking and walk-in take `chamber_id`; without it the doctor's chamber for that day is used, so older clients keep working.
 
 **Planned:**
 
 | Method | Endpoint | Who | Feature |
 |---|---|---|---|
 | POST | `/auth/otp/send`, `/auth/otp/verify` | anyone | F10 |
-| GET/POST/DELETE | `/staff[/{userId}]` | doctor | F8 invite and remove assistants |
 | GET | `/chambers/{id}/checkin-qr` | staff | F2 QR code (a link with a signed chamber token) |
 | POST | `/appointments/phone` | staff | F25 book a future date for a caller |
 | POST | `/appointments/{id}/follow-up` | staff, doctor | F16 `{days}` |
@@ -450,7 +450,7 @@ One Knex migration, written so existing demo and trial data are kept:
 |---|---|---|---|
 | 1 ✅ | F1–F4 save time | `appointments` + `queue_status` columns; queue service; queue page, My bookings, staff desk | tests pass; expected time and late notice show on the web |
 | 2 ✅ | F5 chambers | migration (section 18); chamber routes; booking by chamber | a doctor has 2 chambers with separate queues |
-| 3 🟡 | F6 ✅, F13 ✅, F7 ✅, F8 SaaS onboarding | doctor sign-up, verification page, hospital requests, `doctor_staff` | a new doctor goes live without the admin typing anything |
+| 3 ✅ | F6, F13, F7, F8 SaaS onboarding | doctor sign-up, verification page, hospital requests, staff invites | a new doctor goes live without the admin typing anything |
 | 4 | F10, F14 OTP + SMS | `otp_codes`, outbox, worker, SMS adapter | OTP login works; "3 ahead" SMS arrives |
 | 5 | F20 wait-time report | report query on `checked_in_at`, `called_at`, `expected_at` | numbers ready for the trial |
 | 6 | F11, F15–F19, F25 | family, push, follow-up, reviews, dashboard, Bangla, phone booking | as time allows |

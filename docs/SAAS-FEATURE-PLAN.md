@@ -104,11 +104,12 @@ Most of the later features depend on these.
 - **Doctor benefit:** setting up a chamber takes seconds.
 - **Built:** the import goes district by district (all 64, each with its division, so it survives busy servers), and the hospital list filters by division and district in English and Bangla. In the chamber form a doctor can **add a missing hospital**: they can use it at once, and patients see it in the hospital list after the admin approves it. The same name in the same district is refused, and the existing one is picked instead.
 
-#### F8. Invite an assistant by phone number ❌ (the admin creates staff today)
+#### F8. Invite an assistant by phone number ✅ (built 24 Dec 2026)
 - **What:** the doctor types their assistant's phone number. The assistant gets access to that doctor's chambers only.
 - **Why:** self-serve SaaS. The doctor manages their own team without contacting the admin.
 - **Patient benefit:** the chamber is set up faster, so online serials are available sooner.
 - **Doctor benefit:** full control: add or remove an assistant at any time.
+- **Built:** in **My panel → My assistants** the doctor enters the assistant's name and phone and gets a **6-digit code**, valid for 7 days, to give them in person. The assistant opens **Join as an assistant** (`/join-staff`) and enters phone + code. A new number creates a login; a number that already has a patient account confirms its password. Only a hash of the code is stored. Five wrong tries close the invite. A doctor has at most 5 assistants and open invites. A removed assistant keeps their login as a patient account. Without SMS (F14) a typed phone number alone would let anyone claim it, which is why the code exists; once SMS is ready it can be sent by SMS. One assistant works for one doctor for now (`users.doctor_id`); `doctor_staff` (one assistant for several doctors) is left for later.
 
 #### F9. "Next patient" button for the doctor ✅
 - **What:** a doctor without an assistant runs the queue from their own panel.
@@ -220,7 +221,7 @@ their assistants in Bangladesh, free for patients, and measured by the hours it 
 
 1. ~~**F1–F4** (save time)~~ ✅ done 24 Dec 2026.
 2. ~~**F5** multiple chambers~~ ✅ done 24 Dec 2026.
-3. ~~**F6 + F13** doctor sign-up and verification~~ ✅ and ~~**F7** hospitals~~ ✅ done 24 Dec 2026. Next: **F8** assistants.
+3. ~~**F6 + F13** doctor sign-up and verification~~ ✅ and ~~**F7** hospitals~~ ✅ done 24 Dec 2026. ~~**F8** assistants~~ ✅ done 24 Dec 2026.
 4. **F10 + F14** OTP and SMS. Both need the same SMS gateway account.
 5. **F20** wait-time report, before the clinic trial in week 13.
 6. Everything else, if time allows.

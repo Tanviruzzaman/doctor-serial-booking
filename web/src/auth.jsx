@@ -37,6 +37,14 @@ export function AuthProvider({ children }) {
     return res.user
   }
 
+  /** An assistant joins a doctor with the invite code (F8). */
+  async function joinAsStaff(body) {
+    const res = await api('/staff/join', { method: 'POST', body })
+    setToken(res.token)
+    setUser(res.user)
+    return res.user
+  }
+
   /** Reloads the account, e.g. after the admin approved the doctor. */
   async function refresh() {
     if (!getToken()) return null
@@ -51,7 +59,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, signupDoctor, refresh, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, signupDoctor, joinAsStaff, refresh, logout }}>
       {children}
     </AuthContext.Provider>
   )

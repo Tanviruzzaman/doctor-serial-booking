@@ -13,6 +13,7 @@ import StaffPanel from './pages/StaffPanel.jsx'
 import DoctorPanel from './pages/DoctorPanel.jsx'
 import AdminPanel from './pages/AdminPanel.jsx'
 import DoctorSignup from './pages/DoctorSignup.jsx'
+import JoinStaff from './pages/JoinStaff.jsx'
 
 function RequireRole({ roles, children }) {
   const { user, loading } = useAuth()
@@ -97,6 +98,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/doctor-signup" element={<DoctorSignup />} />
+          <Route path="/join-staff" element={<JoinStaff />} />
           <Route path="/doctors/:id" element={<DoctorDetail />} />
           <Route path="/queue/:doctorId" element={<QueueView />} />
           <Route path="/my" element={<RequireRole roles={['patient']}><MyBookings /></RequireRole>} />
