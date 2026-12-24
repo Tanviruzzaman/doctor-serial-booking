@@ -12,7 +12,14 @@ const COMMON = new Set([
   'hospital', 'hospitals', 'clinic', 'clinics', 'medical', 'college', 'diagnostic', 'diagnostics', 'centre', 'center',
   'general', 'specialized', 'specialised', 'private', 'limited', 'ltd', 'and', 'the', 'of', 'health', 'care',
   'healthcare', 'complex', 'upazila', 'district', 'sadar', 'chamber', 'doctors', 'doctor', 'dr', 'pvt',
+  'community', 'union', 'family', 'welfare', 'sub', 'satellite', 'unit', 'primary', 'new', 'hospita',
+  'হাসপাতাল', 'ক্লিনিক', 'কমিউনিটি', 'স্বাস্থ্য', 'কেন্দ্র', 'মেডিকেল', 'ডায়াগনস্টিক',
 ]);
+
+/** A name with no word that says which place it is, like "Clinic" or "Community clinic". */
+function isGenericName(name) {
+  return nameWords(name).length === 0;
+}
 
 /** The distinctive words of a hospital name, e.g. "Popular Medical College Hospital" -> ["popular"]. */
 function nameWords(name) {
@@ -169,5 +176,5 @@ async function merge(ctx, { admin, hospitalId, intoId }) {
 }
 
 module.exports = {
-  STATUSES, TYPES, MAX_PENDING_PER_USER, nameWords, hospitalFields, possibleDuplicates, addHospital, decide, merge,
+  STATUSES, TYPES, MAX_PENDING_PER_USER, nameWords, isGenericName, hospitalFields, possibleDuplicates, addHospital, decide, merge,
 };

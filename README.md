@@ -82,7 +82,7 @@ npm run import:osm -- bangladesh             # all 64 districts, 10-30 minutes
 npm run import:osm -- bangladesh --from feni # carry on after an interrupted run
 ```
 
-Running it again updates the same places and never deletes. It prints the districts that failed, so you can run them again.
+Places with no name, or only a generic one like "Clinic" or "Community clinic", are skipped. Running it again updates the same places and never deletes. It prints the districts that failed, so you can run them again.
 Demo after `npm run seed`: Dr. Shirin Akhter asked for "Green Leaf Clinic", which waits in the admin's queue.
 
 Not built yet: SMS and push notifications, profile photo, assistant invites, full Bangla language.

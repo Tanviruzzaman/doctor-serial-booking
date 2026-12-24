@@ -13,6 +13,7 @@
 const knex = require('knex');
 const knexfile = require('../knexfile');
 const { DISTRICTS, DIVISIONS, findDistrict } = require('../src/lib/districts');
+const { isGenericName } = require('../src/services/hospitals');
 
 // Public Overpass servers, tried in turn when one is busy.
 const OVERPASS_URLS = process.env.OVERPASS_URL
@@ -81,7 +82,8 @@ function addressOf(tags) {
 function toRow(el, district, now) {
   const tags = el.tags || {};
   const name = tags['name:en'] || tags.name;
-  if (!name) return null; // unnamed places are not useful to patients
+  // Unnamed places, and names like "Clinic" or "Community clinic" that don't say which one, don't help patients.
+  if (!name || (isGenericName(name) && isGenericName(tags.name))) return null;
   const lat = el.lat ?? el.center?.lat ?? null;
   const lon = el.lon ?? el.center?.lon ?? null;
   return {
