@@ -21,10 +21,21 @@ doctor-serial-booking/
 | Patient: search doctors, see schedule and free serials, book, cancel, history | web + app |
 | Automatic serial number inside a locked transaction + `UNIQUE` key (no two patients get the same number) | backend |
 | Staff desk: today's list, **Next patient**, done, no-show, walk-in, pause / resume | web `/staff` |
-| Doctor: today's list and own schedule | web `/doctor` |
+| Doctor: runs their own queue (same controls as the staff desk), schedule and leave | web `/doctor` |
 | Live queue with estimated wait, auto-refresh every 10 s | web + app |
 
-Not built yet (see the plan's "Should have"): push notifications (Firebase), Bangla language.
+## Save patients' time (F1–F4, added 24 Dec 2026)
+
+| Feature | Where |
+|---|---|
+| **Expected time** at booking ("Serial #12, about 7:40 PM") and **"Leave home by"** using the patient's travel time | web: doctor page, live queue, My bookings |
+| **Check-in** with today's 4-digit desk code (or by staff). Optional per doctor: *call only checked-in patients*, so anyone not there is **skipped** and **rejoins** after 2 more patients when they arrive | web: live queue, `/staff`, `/doctor` |
+| **Running late** (15/30/60 min, with a note): every expected time moves, and patients see the notice | web: `/staff`, `/doctor`, live queue, My bookings |
+| **Leave / holiday:** block dates, bookings on them are cancelled and patients see why; new bookings are refused | web: `/staff`, `/doctor`, doctor page |
+
+Feature plan and reasons: [docs/SAAS-FEATURE-PLAN.md](docs/SAAS-FEATURE-PLAN.md). Full design: [docs/SYSTEM-DESIGN.md](docs/SYSTEM-DESIGN.md).
+
+Not built yet: SMS and push notifications, multiple chambers per doctor, doctor self sign-up, full Bangla language. The mobile app does not show F1–F4 yet.
 
 ## 1. Install once
 
@@ -93,9 +104,15 @@ The app is for patients; staff, doctors and the admin use the website.
 - **Booking:** the queue row for (doctor, date) is locked, the daily limit is checked, and the
   new serial is the highest serial + 1. Cancelled serials are not reused. One active booking per
   patient per doctor per day. Bookings up to 30 days ahead (`MAX_BOOKING_DAYS_AHEAD`).
-- **Walk-ins** get the next serial too. The daily limit does not stop staff from adding them.
-- **Next patient:** the patient being seen becomes *done*; the lowest waiting serial is called
-  (no-shows and cancellations are skipped).
+- **Walk-ins** get the next serial too, already checked in. The daily limit does not stop staff from adding them.
+- **Next patient:** the patient being seen becomes *done*; the next serial in call order is called
+  (no-shows and cancellations are skipped). With *call only checked-in patients* on, Next calls the first
+  checked-in patient, and anyone before them who hasn't arrived is marked skipped. When a skipped patient
+  checks in, they are called after at most 2 more patients. Next also clears a running-late notice.
+- **Expected time** = when the queue starts (session start, or now if running, moved later by a
+  running-late notice) + patients ahead × average minutes per patient. The time given at booking is saved in
+  `appointments.expected_at`, so it can be compared with the real call time for the report.
+  "Leave home by" = expected time − travel time − 10 minutes.
 - **Estimated wait** = patients still ahead of you (waiting or being seen) × average minutes per
   patient. The average starts at 10 and is updated on every "Next" with the real gap:
   `new = 0.7 × old + 0.3 × gap`. Gaps under 1 or over 120 minutes, and the time the queue
@@ -112,6 +129,13 @@ Errors are `{"error": "CODE", "message": "..."}`.
 | POST | `/register` | anyone | Create a patient account |
 | POST | `/login` | anyone | Log in, get a token |
 | GET | `/me` | logged in | Current user |
+| PUT | `/me` | logged in | `{travel_minutes}` for "leave home by" |
+| GET | `/doctors/{id}/leaves` | anyone | Upcoming leave |
+| POST | `/doctors/{id}/leaves` | doctor, their staff, admin | `{from_date, to_date?, reason?}`; cancels bookings in it |
+| DELETE | `/doctors/{id}/leaves/{leaveId}` | doctor, their staff, admin | Remove a leave |
+| POST | `/appointments/{id}/check-in` | patient (`{code}`), staff, doctor, admin | Arrived at the chamber |
+| POST | `/queue/{doctorId}/delay` | staff, doctor, admin | `{minutes, note?}` running late; 0 clears |
+| POST | `/queue/{doctorId}/settings` | staff, doctor, admin | `{require_checkin: true/false}` |
 | GET | `/doctors?q=&specialty=&area=` | anyone | Search doctors |
 | GET | `/doctors/{id}` | anyone | Doctor with weekly schedule |
 | GET | `/doctors/{id}/slots?date=` | anyone | Free serials on a date |

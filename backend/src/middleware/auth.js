@@ -25,7 +25,7 @@ function makeAuth(ctx) {
     if (payload === null && optional) return;
     if (!payload) throw new HttpError(401, 'UNAUTHORIZED', 'Please log in');
     const user = await ctx.db('users')
-      .select('id', 'name', 'phone', 'role', 'doctor_id')
+      .select('id', 'name', 'phone', 'role', 'doctor_id', 'travel_minutes')
       .where({ id: payload.sub })
       .first();
     if (!user) throw new HttpError(401, 'UNAUTHORIZED', 'Please log in');

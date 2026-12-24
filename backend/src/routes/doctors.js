@@ -92,7 +92,33 @@ module.exports = function doctorRoutes(ctx, { requireAuth }) {
     const d = await doctorQuery(ctx.db).where('d.id', id).first();
     if (!d || !d.active) throw new HttpError(404, 'DOCTOR_NOT_FOUND', 'Doctor not found');
     const schedules = await ctx.db('schedules').where({ doctor_id: id }).orderBy('day_of_week');
-    res.json({ ...formatDoctor(d), schedules: schedules.map(formatSchedule) });
+    res.json({
+      ...formatDoctor(d),
+      schedules: schedules.map(formatSchedule),
+      leaves: await queue.listLeaves(ctx, id),
+    });
+  });
+
+  // Leave or holiday (F4). Anyone can see upcoming leaves; the doctor, their staff or the admin add them.
+  r.get('/:id/leaves', async (req, res) => {
+    res.json(await queue.listLeaves(ctx, toId(req.params.id)));
+  });
+
+  r.post('/:id/leaves', requireAuth('admin', 'doctor', 'staff'), async (req, res) => {
+    const id = toId(req.params.id);
+    assertCanManageDoctor(req.user, id);
+    const body = req.body || {};
+    const fromDate = body.from_date;
+    const toDate = body.to_date || body.from_date;
+    if (!isValidDate(fromDate) || !isValidDate(toDate)) throw new HttpError(400, 'INVALID_DATE', 'Dates must be YYYY-MM-DD');
+    res.status(201).json(await queue.addLeave(ctx, { doctorId: id, fromDate, toDate, reason: body.reason }));
+  });
+
+  r.delete('/:id/leaves/:leaveId', requireAuth('admin', 'doctor', 'staff'), async (req, res) => {
+    const id = toId(req.params.id);
+    assertCanManageDoctor(req.user, id);
+    await queue.removeLeave(ctx, { doctorId: id, leaveId: toId(req.params.leaveId) });
+    res.status(204).end();
   });
 
   r.get('/:id/slots', async (req, res) => {

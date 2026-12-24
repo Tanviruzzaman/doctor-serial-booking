@@ -52,29 +52,29 @@ reminders, easier work for the assistant, and new patients who find them online.
 
 ## 4. Features, one by one
 
-### Phase 1A: Save patients' time (approved 24 Dec 2026, build first)
+### Phase 1A: Save patients' time (built 24 Dec 2026)
 
-These four need no paid service and change only the existing queue logic.
+These four need no paid service. They are built and tested (backend `tests/save-time.test.js`).
 
-#### F1. Expected time at booking, and a "leave home by" time ❌
+#### F1. Expected time at booking, and a "leave home by" time ✅
 - **What:** after booking, the patient sees *"Serial #12, about 7:40 PM"*. On the live queue page they also see *"Leave home by 7:10 PM"* (the expected time minus their travel time).
 - **Why:** today the system says only *"35 minutes' wait"*, and only on the queue page. A patient who books in the morning can't tell when to come in the evening, so they go early "just in case". That's the biggest source of wasted hours.
 - **Patient benefit:** they plan their day, leave home at the right moment, and spend minutes at the chamber, not hours.
 - **Doctor benefit:** a smaller crowd in the waiting room, and less arguing at the assistant's desk.
 
-#### F2. Check-in on arrival, with skip and rejoin 🟡 (no-show exists)
+#### F2. Check-in on arrival, with skip and rejoin ✅ (QR code still to add; patients type a 4-digit desk code)
 - **What:** the patient taps **Check in** (or scans the chamber's QR code) when they arrive. When the assistant presses **Next**, a patient who hasn't arrived yet is **skipped**, not marked no-show. When they arrive, they **rejoin** and are called after at most 2 more patients.
 - **Why:** today *Next* calls the next serial even if that patient isn't there, so the assistant has to wait or mark them no-show by hand. A patient stuck in traffic loses their serial completely.
 - **Patient benefit:** being 10 minutes late no longer means losing the turn.
 - **Doctor benefit:** the doctor never sits idle waiting for an absent patient. Check-in times also give the **real waiting time**, which is the main result for your report.
 
-#### F3. "Doctor running late" notice ❌ (pause exists)
+#### F3. "Doctor running late" notice ✅ (on screen; SMS comes with F14)
 - **What:** the assistant presses **Running late: 30 min**. Every waiting patient sees *"Doctor is 30 minutes late"* on the queue page and in My bookings, and all expected times move by 30 minutes.
 - **Why:** today *Pause* stops the queue but tells patients nothing, so they still arrive on time and wait.
 - **Patient benefit:** 30 extra minutes at home instead of in the waiting room.
 - **Doctor benefit:** a calm waiting room, and fewer phone calls asking *"Has the doctor come?"*.
 
-#### F4. Leave or holiday ❌
+#### F4. Leave or holiday ✅ (on screen; SMS comes with F14)
 - **What:** the doctor blocks a date (or a range of dates). New bookings stop, and everyone already booked sees *"Doctor on leave on 28 Dec, your serial is cancelled. Book another day."*
 - **Why:** today a patient can book on a day the doctor won't come, travel to the chamber, and find it closed.
 - **Patient benefit:** no wasted trip.
@@ -110,7 +110,7 @@ Most of the later features depend on these.
 
 #### F9. "Next patient" button for the doctor ✅
 - **What:** a doctor without an assistant runs the queue from their own panel.
-- **Status:** already built. The doctor panel shows the same queue board as the staff desk.
+- **Status:** built 24 Dec 2026. The doctor panel now has the same controls as the staff desk (Next, pause, running late, walk-in, check-in).
 
 #### F10. Phone OTP login ❌ (password login today)
 - **What:** log in with a 6-digit code sent by SMS instead of a password.
@@ -215,7 +215,7 @@ their assistants in Bangladesh, free for patients, and measured by the hours it 
 
 ## 7. Build order
 
-1. **F1–F4** (save time). Approved, needs no new services.
+1. ~~**F1–F4** (save time)~~ ✅ done 24 Dec 2026.
 2. **F5** multiple chambers. A database change that F6–F8 build on.
 3. **F6 + F13** doctor sign-up and verification, then **F7** and **F8**.
 4. **F10 + F14** OTP and SMS. Both need the same SMS gateway account.

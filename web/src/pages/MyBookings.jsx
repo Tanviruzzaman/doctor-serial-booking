@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { STATUS_LABEL, api, formatDate, todayDhaka } from '../api'
+import { api, formatDate, formatTime, statusLabel, todayDhaka } from '../api'
 import { usePoll } from '../hooks'
 
 export default function MyBookings() {
@@ -25,15 +25,27 @@ export default function MyBookings() {
       {data?.length > 0 && (
         <table>
           <thead>
-            <tr><th>Date</th><th>Doctor</th><th>Serial</th><th>Status</th><th /></tr>
+            <tr><th>Date</th><th>Doctor</th><th>Serial</th><th>Expected time</th><th>Status</th><th /></tr>
           </thead>
           <tbody>
             {data.map((a) => (
               <tr key={a.id} className={a.date < today ? 'faded' : ''}>
                 <td>{formatDate(a.date)}</td>
-                <td>{a.doctor_name}<div className="muted small">{a.chamber}</div></td>
+                <td>
+                  {a.doctor_name}<div className="muted small">{a.chamber}</div>
+                  {a.notice && (
+                    <div className={`notice small-notice ${a.notice.type === 'leave' ? 'danger' : 'warn'}`}>
+                      {a.notice.type === 'leave' ? '🏖️' : '⏰'} {a.notice.text}
+                    </div>
+                  )}
+                </td>
                 <td><strong>#{a.serial_no}</strong></td>
-                <td><span className={`badge ${a.status}`}>{STATUS_LABEL[a.status]}</span></td>
+                <td>
+                  {a.expected_at && a.date >= today && (a.status === 'booked' || a.status === 'waiting')
+                    ? <>about {formatTime(a.expected_at)}<div className="muted small">live time on the queue page</div></>
+                    : <span className="muted">–</span>}
+                </td>
+                <td><span className={`badge ${a.skipped ? 'skipped' : a.status}`}>{statusLabel(a)}</span></td>
                 <td className="row">
                   {a.date >= today && a.status !== 'cancelled' && (
                     <Link to={`/queue/${a.doctor_id}?date=${a.date}`}><button className="secondary">Live queue</button></Link>

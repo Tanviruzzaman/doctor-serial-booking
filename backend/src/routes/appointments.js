@@ -1,5 +1,5 @@
 const express = require('express');
-const { HttpError, PHONE_RE, isValidDate, requireFields, toId } = require('../lib/util');
+const { HttpError, PHONE_RE, isValidDate, requireFields, toId, todayIn } = require('../lib/util');
 const { assertCanManageDoctor } = require('../middleware/auth');
 const queue = require('../services/queue');
 
@@ -18,14 +18,43 @@ module.exports = function appointmentRoutes(ctx, { requireAuth }) {
     res.status(201).json(appt);
   });
 
+  // My bookings, each with a notice when the doctor is running late (F3) or on leave (F4).
   r.get('/appointments/my', requireAuth('patient'), async (req, res) => {
+    const today = todayIn(ctx.tz, ctx.now());
     const rows = await ctx.db('appointments as a')
       .join('doctors as d', 'd.id', 'a.doctor_id')
       .join('users as du', 'du.id', 'd.user_id')
-      .select('a.*', 'du.name as doctor_name', 'd.specialty', 'd.chamber')
+      .leftJoin('queue_status as q', function joinQueue() {
+        this.on('q.doctor_id', '=', 'a.doctor_id').andOn('q.date', '=', 'a.date');
+      })
+      .select('a.*', 'du.name as doctor_name', 'd.specialty', 'd.chamber',
+        'q.delay_minutes', 'q.delay_note')
       .where('a.patient_id', req.user.id)
       .orderBy([{ column: 'a.date', order: 'desc' }, { column: 'a.serial_no', order: 'asc' }]);
-    res.json(rows.map(queue.formatAppointment));
+    res.json(rows.map((row) => {
+      const a = queue.formatAppointment(row);
+      let notice = null;
+      if (a.cancel_reason === 'doctor_leave') {
+        notice = { type: 'leave', text: 'The doctor is on leave on this date. Please book another day.' };
+      } else if (a.date === today && Number(row.delay_minutes) > 0 && ['booked', 'waiting'].includes(a.status)) {
+        notice = {
+          type: 'late',
+          minutes: Number(row.delay_minutes),
+          text: `The doctor is running about ${Number(row.delay_minutes)} minutes late.${row.delay_note ? ` ${row.delay_note}` : ''}`,
+        };
+      }
+      return { ...a, notice };
+    }));
+  });
+
+  // Check in on arrival (F2). A patient sends {code} from the desk; staff need no code.
+  r.post('/appointments/:id/check-in', requireAuth('patient', 'staff', 'doctor', 'admin'), async (req, res) => {
+    res.json(await queue.checkIn(ctx, {
+      appointmentId: toId(req.params.id),
+      user: req.user,
+      code: req.body && req.body.code,
+      assertCanManage: assertCanManageDoctor,
+    }));
   });
 
   r.delete('/appointments/:id', requireAuth('patient'), async (req, res) => {
@@ -52,7 +81,7 @@ module.exports = function appointmentRoutes(ctx, { requireAuth }) {
     }));
   });
 
-  r.post('/walk-in', requireAuth('staff', 'admin'), async (req, res) => {
+  r.post('/walk-in', requireAuth('staff', 'doctor', 'admin'), async (req, res) => {
     const body = req.body || {};
     requireFields(body, ['doctor_id', 'name']);
     const doctorId = toId(body.doctor_id, 'doctor_id');

@@ -43,5 +43,22 @@ module.exports = function queueRoutes(ctx, { requireAuth, optionalAuth }) {
     res.json(await queue.setPaused(ctx, { doctorId, paused }));
   });
 
+  // "Doctor running late": {minutes: 30, note?}. 0 clears it. Pressing Next also clears it.
+  r.post('/:doctorId/delay', staff, async (req, res) => {
+    const doctorId = toId(req.params.doctorId);
+    assertCanManageDoctor(req.user, doctorId);
+    const body = req.body || {};
+    res.json(await queue.setDelay(ctx, { doctorId, minutes: Number(body.minutes), note: body.note }));
+  });
+
+  // Chamber settings: {require_checkin: true/false}.
+  r.post('/:doctorId/settings', staff, async (req, res) => {
+    const doctorId = toId(req.params.doctorId);
+    assertCanManageDoctor(req.user, doctorId);
+    const value = req.body && req.body.require_checkin;
+    if (typeof value !== 'boolean') throw new HttpError(400, 'INVALID_FIELD', 'require_checkin must be true or false');
+    res.json(await queue.setRequireCheckin(ctx, { doctorId, requireCheckin: value }));
+  });
+
   return r;
 };

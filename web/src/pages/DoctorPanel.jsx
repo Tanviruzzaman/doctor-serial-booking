@@ -1,6 +1,7 @@
 import { useAuth } from '../auth.jsx'
 import QueueBoard from '../components/QueueBoard.jsx'
 import ScheduleEditor from '../components/ScheduleEditor.jsx'
+import LeaveEditor from '../components/LeaveEditor.jsx'
 
 export default function DoctorPanel() {
   const { user } = useAuth()
@@ -8,8 +9,9 @@ export default function DoctorPanel() {
   return (
     <>
       <h1>My chamber</h1>
-      <QueueBoard doctorId={user.doctor_id} />
+      <QueueBoard doctorId={user.doctor_id} controls />
       <ScheduleEditor doctorId={user.doctor_id} />
+      <LeaveEditor doctorId={user.doctor_id} />
     </>
   )
 }

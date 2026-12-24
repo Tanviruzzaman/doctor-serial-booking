@@ -195,9 +195,8 @@ New:
 | `source` | online, walk_in, phone, follow_up (replaces `is_walk_in`) |
 | `expected_at` | expected time given at booking (F1), kept to measure accuracy (F20) |
 | `checked_in_at` | arrival time (F2) — real waiting time = `called_at − checked_in_at` |
-| `skipped_at`, `rejoin_after` | skip and rejoin (F2, section 9.3) |
+| `skipped_at`, `rejoin_after` | skip and rejoin (F2, section 9.4). A skipped patient keeps status `booked` with `skipped_at` set, so the status list didn't need to change |
 | `cancel_reason` | patient, doctor_leave, admin |
-| status `skipped` | added to the status list (section 8) |
 
 **queue_status** ✅: `doctor_id`, `date`, `current_serial`, `avg_minutes_per_patient`, `is_paused`, `last_called_at`.
 Changed: key becomes (`chamber_id`, `date`). New: `delay_minutes`, `delay_note`, `started_at` (F3).
@@ -272,7 +271,7 @@ Only for chambers with `require_checkin = true`:
 3. When a skipped patient checks in, they become `waiting` with `rejoin_after = current_serial + 2`, so they are called after at most 2 more patients. That's fair to the people who came on time.
 
 ### 9.5 Running late (F3)
-The assistant sets `delay_minutes` (for example 30) with an optional note. The queue pauses, and every expected time moves by that amount. Waiting patients get one notification. Pressing Next for the first time clears the delay.
+The assistant sets `delay_minutes` (for example 30) with an optional note. Said before the session starts, the doctor is expected at *start time + delay*; said later, at *now + delay*. Every expected time moves to after that. Waiting patients see a notice (and, with F14, one SMS). Pressing Next clears it: the doctor is here. It does not pause the queue.
 
 ### 9.6 Leave (F4)
 Adding a leave: in one transaction, find all `booked` appointments in the range → set them `cancelled` (`cancel_reason = doctor_leave`) → write one notification per patient. Booking checks block new bookings in the range.
@@ -331,8 +330,8 @@ Sign up (phone OTP) → profile (degree, BMDC no., specialty, photo) → status 
 
 All under `/api`, JSON, token as `Authorization: Bearer <token>`. Errors are `{"error": "CODE", "message": "..."}`.
 
-**Built** ✅ (full list in the [README](../README.md)): register, login, me; doctors search, detail, slots, schedules;
-appointments book, cancel, my, done, no-show; walk-in; queue view, list, next, pause; hospitals CRUD; admin doctors, staff, reports; stats.
+**Built** ✅ (full list in the [README](../README.md)): register, login, me (and `PUT /me` travel time); doctors search, detail, slots, schedules, leaves;
+appointments book, cancel, my, check-in, done, no-show; walk-in; queue view, list, next, pause, delay, settings; hospitals CRUD; admin doctors, staff, reports; stats.
 
 **Planned:**
 
@@ -344,11 +343,8 @@ appointments book, cancel, my, done, no-show; walk-in; queue view, list, next, p
 | GET/POST/PUT/DELETE | `/chambers[/{id}]` | doctor | F5 |
 | PUT | `/chambers/{id}/schedules` | doctor | F5 |
 | GET | `/chambers/{id}/slots?date=` | anyone | F5 (replaces the doctor-level slots) |
-| GET/POST/DELETE | `/leaves[/{id}]` | doctor | F4 |
 | GET/POST/DELETE | `/staff[/{userId}]` | doctor | F8 invite and remove assistants |
-| POST | `/appointments/{id}/check-in` | patient, staff | F2 |
 | GET | `/chambers/{id}/checkin-qr` | staff | F2 QR code (a link with a signed chamber token) |
-| POST | `/queue/{chamber}/delay` | staff, doctor | F3 `{minutes, note}` |
 | POST | `/appointments/phone` | staff | F25 book a future date for a caller |
 | POST | `/appointments/{id}/follow-up` | staff, doctor | F16 `{days}` |
 | GET/POST/PUT/DELETE | `/family[/{id}]` | patient | F11 |
@@ -453,7 +449,7 @@ One Knex migration, written so existing demo and trial data are kept:
 
 | Step | Features | Main changes | Done when |
 |---|---|---|---|
-| 1 | F1–F4 save time | `appointments` + `queue_status` columns; queue service; queue page, My bookings, staff desk | tests pass; expected time and late notice show on the web |
+| 1 ✅ | F1–F4 save time | `appointments` + `queue_status` columns; queue service; queue page, My bookings, staff desk | tests pass; expected time and late notice show on the web |
 | 2 | F5 chambers | migration (section 18); chamber routes; booking by chamber | a doctor has 2 chambers with separate queues |
 | 3 | F6, F13, F7, F8 SaaS onboarding | doctor sign-up, verification page, hospital requests, `doctor_staff` | a new doctor goes live without the admin typing anything |
 | 4 | F10, F14 OTP + SMS | `otp_codes`, outbox, worker, SMS adapter | OTP login works; "3 ahead" SMS arrives |

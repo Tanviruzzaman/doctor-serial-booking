@@ -65,14 +65,29 @@ export function formatDate(s) {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 }
 
+/** A time like "7:40 PM", in Bangladesh time. */
 export function formatTime(iso) {
   if (!iso) return ''
-  return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Dhaka' })
+  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka' })
+}
+
+/** "7:40 PM" for today, "Thu 24 Dec, 7:40 PM" for another day. */
+export function formatWhen(iso) {
+  if (!iso) return ''
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date(iso))
+  if (day === todayDhaka()) return formatTime(iso)
+  const date = new Date(iso).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Dhaka' })
+  return `${date}, ${formatTime(iso)}`
+}
+
+/** Status label; a booked patient passed by "Next" shows as skipped. */
+export function statusLabel(a) {
+  return a.skipped ? 'Skipped (not arrived)' : STATUS_LABEL[a.status]
 }
 
 export const STATUS_LABEL = {
   booked: 'Booked',
-  waiting: 'Waiting',
+  waiting: 'Checked in',
   in_progress: 'With doctor',
   done: 'Done',
   no_show: 'No-show',

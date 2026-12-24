@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { DAYS, api, formatDate, todayDhaka } from '../api'
+import { DAYS, api, formatDate, formatTime, todayDhaka } from '../api'
 import { useAuth } from '../auth.jsx'
 import { usePoll } from '../hooks'
 
@@ -9,6 +9,7 @@ const REASONS = {
   NO_SCHEDULE: 'The doctor does not sit on this day.',
   DATE_IN_PAST: 'This date has passed.',
   DATE_TOO_FAR: 'This date is too far ahead.',
+  ON_LEAVE: 'The doctor is on leave on this date.',
 }
 
 export default function DoctorDetail() {
@@ -28,7 +29,12 @@ export default function DoctorDetail() {
     setMessage(null)
     try {
       const a = await api('/appointments', { method: 'POST', body: { doctor_id: Number(id), date } })
-      setMessage({ ok: true, text: `Booked! Your serial number is ${a.serial_no} on ${formatDate(a.date)}.` })
+      setMessage({
+        ok: true,
+        text: `Booked! Your serial number is ${a.serial_no} on ${formatDate(a.date)}`
+          + (a.expected_at ? `, expected time about ${formatTime(a.expected_at)}.` : '.')
+          + ' Open the live queue on the day to see when to leave home.',
+      })
       slots.reload()
     } catch (err) {
       setMessage({ ok: false, text: err.message })
@@ -66,6 +72,20 @@ export default function DoctorDetail() {
             ))}
           </tbody>
         </table>
+        {d.leaves?.length > 0 && (
+          <div className="notice danger" style={{ marginTop: '1rem' }}>
+            <span className="icon">🏖️</span>
+            <div>
+              <p><strong>On leave:</strong></p>
+              {d.leaves.map((l) => (
+                <p key={l.id}>
+                  {formatDate(l.from_date)}{l.to_date !== l.from_date && <> – {formatDate(l.to_date)}</>}
+                  {l.reason && <span className="muted"> · {l.reason}</span>}
+                </p>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="card">
@@ -79,8 +99,11 @@ export default function DoctorDetail() {
           <p>
             {s.available
               ? <span className="success">{s.remaining} of {s.schedule.max_patients} serials free ({s.schedule.start_time}–{s.schedule.end_time})</span>
-              : <span className="error">{REASONS[s.reason] || s.reason}</span>}
+              : <span className="error">{REASONS[s.reason] || s.reason}{s.leave?.reason && ` (${s.leave.reason})`}</span>}
           </p>
+        )}
+        {s?.available && s.expected_at_if_booked_now && (
+          <p>If you book now, your expected time is <strong>about {formatTime(s.expected_at_if_booked_now)}</strong>.</p>
         )}
         {user && user.role !== 'patient' && <p className="muted">Log in with a patient account to book.</p>}
         <div className="row">

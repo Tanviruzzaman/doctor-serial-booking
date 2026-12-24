@@ -49,7 +49,18 @@ module.exports = function authRoutes(ctx, { requireAuth }) {
 
   r.get('/me', requireAuth(), async (req, res) => {
     const row = await ctx.db('users').where({ id: req.user.id }).first();
-    res.json({ ...publicUser(req.user), created_at: toIso(row.created_at) });
+    res.json({ ...publicUser(req.user), travel_minutes: row.travel_minutes, created_at: toIso(row.created_at) });
+  });
+
+  // The patient's travel time to the chamber, used for "leave home by" (F1).
+  r.put('/me', requireAuth(), async (req, res) => {
+    const minutes = Number(req.body && req.body.travel_minutes);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > 300) {
+      throw new HttpError(400, 'INVALID_FIELD', 'travel_minutes must be 0-300');
+    }
+    await ctx.db('users').where({ id: req.user.id }).update({ travel_minutes: minutes });
+    const row = await ctx.db('users').where({ id: req.user.id }).first();
+    res.json({ ...publicUser(row), travel_minutes: row.travel_minutes, created_at: toIso(row.created_at) });
   });
 
   return r;

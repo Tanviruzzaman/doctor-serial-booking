@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useAuth } from '../auth.jsx'
 import { usePoll } from '../hooks'
 import QueueBoard from '../components/QueueBoard.jsx'
+import LeaveEditor from '../components/LeaveEditor.jsx'
 
 // Staff work the queue of their own doctor; the admin can pick any doctor.
 export default function StaffPanel() {
@@ -28,6 +29,7 @@ export default function StaffPanel() {
         )}
       </div>
       {doctorId && <QueueBoard key={doctorId} doctorId={doctorId} controls />}
+      {doctorId && <LeaveEditor key={`leave-${doctorId}`} doctorId={doctorId} />}
     </>
   )
 }

@@ -25,7 +25,7 @@ Collected from the first build chat (22–24 Dec 2026). The full plan is in [PLA
 **Save patients' time.** Patients should not wait for hours at the hospital; they should arrive
 close to their turn and finish quickly.
 
-## Agreed next work (approved 24 Dec 2026, not built yet)
+## Agreed next work (approved 24 Dec 2026; items 1–3 built the same day)
 
 1. **Expected time at booking** ("Serial #12, about 7:40 PM") and a **"leave home by"** time on the live queue page.
 2. **Check-in** on arrival; staff can **skip** a patient who hasn't checked in, and they **rejoin** when they arrive.

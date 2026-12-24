@@ -30,6 +30,7 @@ exports.HOSPITALS = HOSPITALS;
 exports.DOCTORS = DOCTORS;
 
 exports.seed = async function seed(knex) {
+  await knex('doctor_leaves').del();
   await knex('queue_status').del();
   await knex('appointments').del();
   await knex('schedules').del();

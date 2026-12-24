@@ -50,6 +50,32 @@ function toIso(v) {
   return d ? d.toISOString() : null;
 }
 
+/** Milliseconds the time zone is ahead of UTC at this instant (Asia/Dhaka: +6 h). */
+function tzOffsetMs(tz, instant) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).formatToParts(instant).map((p) => [p.type, p.value])
+  );
+  const asUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return asUtc - Math.floor(instant.getTime() / 1000) * 1000;
+}
+
+/** The instant of a clock time (HH:MM) on a date (YYYY-MM-DD) in the time zone. */
+function zonedTime(dateStr, time, tz) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [h, min] = String(time).split(':').map(Number);
+  const guess = Date.UTC(y, m - 1, d, h, min);
+  return new Date(guess - tzOffsetMs(tz, new Date(guess)));
+}
+
 function round2(n) {
   return Math.round(n * 100) / 100;
 }
@@ -78,6 +104,7 @@ module.exports = {
   daysBetween,
   toDate,
   toIso,
+  zonedTime,
   round2,
   requireFields,
   toId,
